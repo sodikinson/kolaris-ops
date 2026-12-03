@@ -8,11 +8,9 @@ import PerhatianCard from "@/components/dashboard/PerhatianCard"
 import ProgresProyekCard from "@/components/dashboard/ProgresProyekCard"
 import SinkronCard from "@/components/dashboard/SinkronCard"
 import TindakLanjutCard from "@/components/dashboard/TindakLanjutCard"
-import { SEKARANG } from "@/fixtures"
 import AppLayout from "@/layouts/AppLayout.astro"
-import { formatHariTanggal, formatJam } from "@/lib/format"
 
-const subtitle = `${formatHariTanggal(SEKARANG)} · pembaruan terakhir ${formatJam(SEKARANG)}`
+const subtitle = "Keputusan, tindak lanjut, agenda, dan komitmen minggu ini"
 
 const sejajarBaris =
   "wide:row-span-3 wide:grid wide:grid-cols-[minmax(0,1fr)] wide:grid-rows-subgrid"
@@ -20,11 +18,11 @@ const sejajarBaris =
 
 <AppLayout title="Ringkasan" subtitle={subtitle}>
   <div class="flex flex-col gap-grid">
-    <KpiRow />
+    <KpiRow client:load />
 
     <div class="grid grid-cols-1 gap-grid xl:grid-cols-2">
-      <KeputusanCard index={5} />
-      <TindakLanjutCard index={6} />
+      <KeputusanCard index={5} client:load />
+      <TindakLanjutCard index={6} client:load />
     </div>
 
     <AgendaCard index={7} />
@@ -35,9 +33,9 @@ const sejajarBaris =
     </div>
 
     <div class="grid grid-cols-1 gap-grid wide:grid-cols-3 wide:gap-y-0">
-      <PerhatianCard className={sejajarBaris} index={8} />
+      <PerhatianCard className={sejajarBaris} index={8} client:load />
       <ProgresProyekCard className={sejajarBaris} index={8} />
-      <SinkronCard className={sejajarBaris} index={8} />
+      <SinkronCard className={sejajarBaris} index={8} client:load />
     </div>
   </div>
 </AppLayout>

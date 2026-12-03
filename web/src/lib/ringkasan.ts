@@ -1,5 +1,4 @@
-import type { ActionItem } from "../fixtures/actions.ts"
-import { filterTampilan, type Tampilan } from "./actions.ts"
+import { filterTampilan, type ActionItem, type Tampilan } from "./actions.ts"
 import type { KunciTanggal } from "./tanggal.ts"
 
 export const kartuKpi = [
@@ -15,7 +14,8 @@ export type TampilanKpi = (typeof kartuKpi)[number]["tampilan"]
 export const hrefTampilan = (tampilan: Tampilan) =>
   `/actions?tampilan=${tampilan}`
 
-export const hrefAction = (id: string) => `/actions?id=${id}`
+export const hrefAction = (id: string) =>
+  `/actions?id=${encodeURIComponent(id)}`
 
 export const hrefRapat = (id: string) => `/kalender?id=${id}`
 
@@ -26,10 +26,10 @@ const menurut = (a: ActionItem, b: ActionItem, kunci: "deadline" | "followUp") =
   a.followUp.localeCompare(b.followUp) ||
   a.id.localeCompare(b.id)
 
-export function daftarKpi(
-  items: readonly ActionItem[],
+export function daftarKpi<T extends ActionItem>(
+  items: readonly T[],
   today: KunciTanggal,
-): Record<TampilanKpi, ActionItem[]> {
+): Record<TampilanKpi, T[]> {
   const ambil = (tampilan: TampilanKpi, kunci: "deadline" | "followUp") =>
     filterTampilan(items, tampilan, today).sort((a, b) => menurut(a, b, kunci))
 

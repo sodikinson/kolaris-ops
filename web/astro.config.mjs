@@ -8,5 +8,9 @@ export default defineConfig({
   integrations: [react()],
   vite: {
     plugins: [tailwindcss()],
+    server: {
+      // changeOrigin hanya menulis ulang Host; Origin tetap http://localhost:4321.
+      proxy: { "/api": { target: "http://127.0.0.1:4310", changeOrigin: true } },
+    },
   },
 })

@@ -52,3 +52,28 @@ test("rapat berikutnya adalah rapat pertama setelah sekarang", () => {
   assert.equal(rapatBerikutnya(agendaTerdekat, new Date("2026-12-02T08:00:00Z"))?.id, "m2")
   assert.equal(rapatBerikutnya(agendaTerdekat, new Date("2026-12-08T00:00:00Z")), null)
 })
+
+test("tautan action meng-encode id dari server yang bukan aNN", () => {
+  assert.equal(hrefAction("7f3a0001-c2"), "/actions?id=7f3a0001-c2")
+  assert.equal(hrefAction("a b&c"), "/actions?id=a%20b%26c")
+})
+
+test("KPI dari action berid server tetap sama dengan jumlah baris tampilan yang ditautkan", () => {
+  const dariServer = actions.map((item, indeks) => ({
+    ...item,
+    id: `7f3a${String(indeks).padStart(4, "0")}-c2`,
+    projectId: "p-7f3",
+    picId: "u-91c",
+    nextActorId: indeks % 2 === 0 ? "ari" : "u-91c",
+    selesaiPada: null,
+    hasil: null,
+    diarsipkan: item.diarsipkan === true,
+  }))
+  const hitung = hitungTampilan(dariServer, HARI_INI)
+  const daftar = daftarKpi(dariServer, HARI_INI)
+  for (const { tampilan } of kartuKpi) {
+    assert.equal(daftar[tampilan].length, hitung[tampilan], tampilan)
+  }
+  assert.ok(hitung["menunggu-ari"] > 0)
+  assert.ok(daftar["menunggu-ari"].every((item) => item.nextActorId === "ari"))
+})

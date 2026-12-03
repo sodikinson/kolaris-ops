@@ -5,22 +5,16 @@ import {
   SourceStamp,
   type MetricItem,
 } from "@/components/data"
-import { pengaturanBackupAwal, riwayatBackup } from "@/fixtures/backup"
-import { SEKARANG, sumberSinkron, type SumberSinkron } from "@/fixtures"
-import { statusBackupEksternal } from "@/lib/backup"
+import { sumberSinkron, type SumberSinkron } from "@/fixtures"
+import { WorkspaceBerikutnya } from "@/components/data/WorkspaceBerikutnya"
+import { useBackup, type KeadaanBackup } from "@/components/data/useBackup"
+import { percobaanBermasalah, waktuRun } from "@/lib/backup"
 import { formatTanggal, formatTanggalJam } from "@/lib/format"
 import { dataStateMeta } from "@/lib/status"
 import TautanKartu from "./TautanKartu"
 
 const jira = sumberSinkron.find((sumber) => sumber.id === "jira")
 const pumble = sumberSinkron.find((sumber) => sumber.id === "pumble")
-const backup = statusBackupEksternal(
-  riwayatBackup,
-  pengaturanBackupAwal.frekuensi,
-  SEKARANG,
-)
-const backupTertunda =
-  backup.percobaan !== null && backup.percobaan.hasil !== "terverifikasi"
 
 function sumberItem(label: string, sumber?: SumberSinkron): MetricItem {
   const meta = sumber?.state ? dataStateMeta[sumber.state] : undefined
@@ -35,20 +29,20 @@ function sumberItem(label: string, sumber?: SumberSinkron): MetricItem {
   }
 }
 
-function backupItem(): MetricItem {
-  if (!backup.terakhir) {
-    return {
-      label: "Backup eksternal",
-      value: "Belum pernah",
-      tone: "warning",
-      href: "/pengaturan/backup",
-    }
+function backupItem(keadaan: KeadaanBackup): MetricItem {
+  const dasar = { label: "Backup eksternal", href: "/pengaturan/backup" }
+  if (keadaan.jenis === "memuat") {
+    return { ...dasar, value: "Memuat…", tone: "neutral" }
   }
+  if (keadaan.jenis === "gagal") {
+    return { ...dasar, value: "Tidak dapat dimuat", tone: "danger" }
+  }
+  const { terakhirTerverifikasi: terakhir } = keadaan.info
+  if (!terakhir) return { ...dasar, value: "Belum pernah", tone: "warning" }
   return {
-    label: "Backup eksternal",
-    value: `Terverifikasi · ${formatTanggal(backup.terakhir.waktu)}`,
-    tone: backup.jatuhTempo || backupTertunda ? "warning" : "success",
-    href: "/pengaturan/backup",
+    ...dasar,
+    value: `Terverifikasi · ${formatTanggal(waktuRun(terakhir))}`,
+    tone: percobaanBermasalah(keadaan.info) ? "warning" : "success",
   }
 }
 
@@ -59,6 +53,9 @@ export default function SinkronCard({
   className?: string
   index?: number
 }) {
+  const { keadaan } = useBackup()
+  const bermasalah = keadaan.jenis === "siap" ? percobaanBermasalah(keadaan.info) : null
+
   return (
     <SectionCard
       title="Sinkronisasi & backup"
@@ -81,7 +78,7 @@ export default function SinkronCard({
           items={[
             sumberItem("Jira", jira),
             sumberItem("Pumble", pumble),
-            backupItem(),
+            backupItem(keadaan),
           ]}
         />
         {pumble?.state ? (
@@ -93,14 +90,17 @@ export default function SinkronCard({
             detail={pumble.cakupan}
           />
         ) : null}
-        {backup.percobaan && backupTertunda ? (
+        {bermasalah ? (
           <DataState
-            kind="offline"
+            kind={bermasalah.status === "gagal" ? "gagal" : "offline"}
             variant="inline"
-            title="Backup tertunda: drive tidak tersambung."
-            description={backup.percobaan.alasan}
-            detail={`Percobaan ${formatTanggalJam(backup.percobaan.waktu)}${backup.jatuhTempo ? ". Melewati jadwal harian." : ""}`}
+            title={bermasalah.status === "gagal" ? "Backup terakhir gagal." : "Backup tertunda."}
+            description={bermasalah.alasan}
+            detail={`Percobaan ${formatTanggalJam(waktuRun(bermasalah))}`}
           />
+        ) : null}
+        {keadaan.jenis === "siap" && keadaan.meta.workspaceBerikutnya ? (
+          <WorkspaceBerikutnya workspace={keadaan.meta.workspaceBerikutnya} />
         ) : null}
       </div>
     </SectionCard>

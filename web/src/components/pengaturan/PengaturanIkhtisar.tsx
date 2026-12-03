@@ -1,30 +1,24 @@
 import type { ReactNode } from "react"
 import { ArrowRight } from "lucide-react"
 import {
+  DataState,
   DetailItem,
   DetailList,
   SectionCard,
   SourceStamp,
   ToneBadge,
 } from "@/components/data"
-import { pengaturanBackupAwal, riwayatBackup } from "@/fixtures/backup"
+import { WorkspaceBerikutnya } from "@/components/data/WorkspaceBerikutnya"
+import { useBackup } from "@/components/data/useBackup"
+import { sumberSinkron, type SumberSinkron } from "@/fixtures"
 import {
-  SEKARANG,
-  backupTerakhir,
-  sumberSinkron,
-  type SumberSinkron,
-} from "@/fixtures"
-import { statusBackupEksternal } from "@/lib/backup"
-import { formatAngka, formatRelatif, formatTanggalJam } from "@/lib/format"
+  formatUkuran,
+  percobaanBermasalah,
+  statusMeta,
+  waktuRun,
+} from "@/lib/backup"
+import { formatRelatif, formatTanggalJam } from "@/lib/format"
 import { dataStateMeta } from "@/lib/status"
-
-const statusBackup = statusBackupEksternal(
-  riwayatBackup,
-  pengaturanBackupAwal.frekuensi,
-  SEKARANG,
-)
-const backupTertunda =
-  statusBackup.percobaan !== null && statusBackup.percobaan.hasil !== "terverifikasi"
 
 function KartuTautan({
   href,
@@ -87,6 +81,86 @@ function BarisSumber({ sumber }: { sumber: SumberSinkron }) {
   )
 }
 
+function RingkasanBackup() {
+  const { keadaan } = useBackup()
+
+  if (keadaan.jenis === "memuat") {
+    return (
+      <p role="status" className="text-small text-muted-foreground">
+        Memuat status backup…
+      </p>
+    )
+  }
+  if (keadaan.jenis === "gagal") {
+    return (
+      <DataState
+        kind="gagal"
+        variant="inline"
+        title="Status backup belum dapat dimuat."
+        description={keadaan.galat.galat}
+      />
+    )
+  }
+
+  const { info, meta } = keadaan
+  const terakhir = info.terakhirTerverifikasi
+  const bermasalah = percobaanBermasalah(info)
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-body font-semibold text-foreground">
+          Backup eksternal terakhir
+        </p>
+        {terakhir ? (
+          <ToneBadge tone={statusMeta.terverifikasi.tone} dot>
+            {statusMeta.terverifikasi.label}
+          </ToneBadge>
+        ) : (
+          <ToneBadge tone="warning" dot>
+            Belum pernah
+          </ToneBadge>
+        )}
+      </div>
+      {bermasalah ? (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted-foreground">
+          <ToneBadge tone={statusMeta[bermasalah.status].tone} dot>
+            Percobaan {statusMeta[bermasalah.status].label.toLowerCase()}
+          </ToneBadge>
+          {formatTanggalJam(waktuRun(bermasalah))}: {bermasalah.alasan}
+        </p>
+      ) : null}
+      {meta.workspaceBerikutnya ? (
+        <WorkspaceBerikutnya workspace={meta.workspaceBerikutnya} />
+      ) : null}
+      {terakhir ? (
+        <DetailList columns={2}>
+          <DetailItem label="Selesai">
+            {formatRelatif(waktuRun(terakhir), meta.sekarang)}
+          </DetailItem>
+          <DetailItem label="Ukuran paket">
+            <span className="tabular-nums">{formatUkuran(terakhir.ukuranByte ?? 0)}</span>
+          </DetailItem>
+          <DetailItem label="Paket" className="col-span-2">
+            <span className="font-mono text-small break-all">{terakhir.paket}</span>
+          </DetailItem>
+        </DetailList>
+      ) : (
+        <p className="text-small text-muted-foreground">
+          {info.tujuan
+            ? "Belum ada salinan terverifikasi di folder tujuan."
+            : "Folder tujuan backup belum dipilih."}
+        </p>
+      )}
+      <SourceStamp
+        source="Backup eksternal"
+        updatedAt={terakhir ? waktuRun(terakhir) : null}
+        state={terakhir ? undefined : "kosong"}
+      />
+    </div>
+  )
+}
+
 export default function PengaturanIkhtisar() {
   return (
     <div className="grid grid-cols-1 gap-grid xl:grid-cols-2">
@@ -111,41 +185,7 @@ export default function PengaturanIkhtisar() {
         title="Backup & Restore"
         description="Salinan workspace ke penyimpanan eksternal."
       >
-        <div className="flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-body font-semibold text-foreground">
-              Backup eksternal terakhir
-            </p>
-            <ToneBadge tone="success" dot>
-              Terverifikasi
-            </ToneBadge>
-          </div>
-          {statusBackup.percobaan && backupTertunda ? (
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted-foreground">
-              <ToneBadge tone="warning" dot>
-                {statusBackup.jatuhTempo ? "Melewati jadwal harian" : "Percobaan tertunda"}
-              </ToneBadge>
-              Percobaan {formatTanggalJam(statusBackup.percobaan.waktu)} tertunda: drive tujuan tidak tersambung.
-            </p>
-          ) : null}
-          <DetailList columns={2}>
-            <DetailItem label="Selesai">
-              {formatRelatif(backupTerakhir.selesaiPada, SEKARANG)}
-            </DetailItem>
-            <DetailItem label="Ukuran paket">
-              <span className="tabular-nums">
-                {formatAngka(backupTerakhir.ukuranMb)} MB
-              </span>
-            </DetailItem>
-            <DetailItem label="Tujuan" className="col-span-2">
-              {backupTerakhir.tujuan}
-            </DetailItem>
-          </DetailList>
-          <SourceStamp
-            source="Backup eksternal"
-            updatedAt={backupTerakhir.selesaiPada}
-          />
-        </div>
+        <RingkasanBackup />
       </KartuTautan>
     </div>
   )

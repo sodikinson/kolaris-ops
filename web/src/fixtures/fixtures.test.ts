@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { hitungTampilan, hrefSumber, isTampilan, TAMPILAN } from "../lib/actions.ts"
-import { statusBackupEksternal } from "../lib/backup.ts"
 import { formatTanggal } from "../lib/format.ts"
 import {
   cariKejadian,
@@ -25,10 +24,8 @@ import {
   retroPekanIniPada,
   retroSelesaiPada,
   sumberSinkron,
-  backupTerakhir,
   actorNames,
 } from "./index.ts"
-import { pengaturanBackupAwal, riwayatBackup, kandidatRestore } from "./backup.ts"
 import { daftarDokumen } from "./documents.ts"
 import {
   channelPumble,
@@ -321,7 +318,7 @@ test("integrasi merujuk orang dan proyek yang ada dan cocok dengan action", () =
   }
 })
 
-test("fakta sinkron dan backup sama di ringkasan, integrasi, dan backup", () => {
+test("fakta sinkron sama di ringkasan dan integrasi", () => {
   const { jira, pumble } = stateIntegrasiAwal.sync
   const dataJira = sumberSinkron.find((s) => s.id === "jira")!
   const dataPumble = sumberSinkron.find((s) => s.id === "pumble")!
@@ -340,23 +337,6 @@ test("fakta sinkron dan backup sama di ringkasan, integrasi, dan backup", () => 
   assert.equal(dataPumble.state, "parsial")
   assert.equal(pumble.status, "partial")
   assert.equal(jira.status, "success")
-
-  const status = statusBackupEksternal(riwayatBackup, pengaturanBackupAwal.frekuensi, new Date("2026-12-02T02:32:00Z"))
-  assert.equal(status.terakhir?.waktu, backupTerakhir.selesaiPada)
-  assert.equal(status.terakhir?.checksum, backupTerakhir.checksum)
-  assert.equal(status.percobaan?.hasil, "tertunda")
-  for (const k of kandidatRestore) {
-    for (const berkas of k.paket.manifest.berkas) {
-      const id = /^documents\/(d\d+)\//.exec(berkas.path)?.[1]
-      if (id) assert.ok(idDokumen.has(id), `${k.id} ${berkas.path}`)
-    }
-    if (k.ringkasan) {
-      assert.ok(idDokumen.has(k.ringkasan.dokumenAsli.id), `${k.id} dokumen`)
-      for (const l of k.ringkasan.laporanFinal ? [k.ringkasan.laporanFinal] : []) {
-        assert.ok(idLaporanFinal.has(l.id), `${k.id} laporan ${l.id}`)
-      }
-    }
-  }
 })
 
 test("semua tautan lintas area mengarah ke rute dan entitas yang ada", () => {

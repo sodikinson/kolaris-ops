@@ -10,18 +10,17 @@ import { DataTable } from "@/components/data-table"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
-import type { ActionItem } from "@/fixtures/actions"
-import type { SumberSinkron } from "@/fixtures/sync"
+import { GalatApi, get, send } from "@/lib/api"
 import {
-  arsipkan,
-  bukaKembali,
   buatAction,
   draftDari,
   draftKosong,
   filterRentangFollowUp,
   filterTampilan,
+  gagalDari,
   gantiItem,
   hitungTampilan,
+  inputDari,
   isTampilan,
   isTerlambat,
   labelTanggal,
@@ -29,8 +28,11 @@ import {
   simpanEdit,
   tampilanItem,
   tampilanMeta,
-  tandaiSelesai,
+  type ActionItem,
   type DraftAction,
+  type GagalAksi,
+  type Orang,
+  type Proyek,
   type Tampilan,
 } from "@/lib/actions"
 import { DetailAction, type FokusDetail } from "./DetailAction"
@@ -38,7 +40,7 @@ import { FilterTanggal, rentangDari, type NilaiTanggal } from "./FilterTanggal"
 import { FormAction } from "./FormAction"
 import { ArsipKonfirmasi, SelesaiForm } from "./KonfirmasiAction"
 import { TampilanTabs } from "./TampilanTabs"
-import { buatKolom, facets } from "./kolom"
+import { buatFacets, buatKolom } from "./kolom"
 
 type Layar =
   | { jenis: "detail"; id: string; fokus?: FokusDetail }
@@ -76,17 +78,24 @@ function tulisUrl(
   else if (berubah) window.history.replaceState(null, "", url)
 }
 
+const urlAction = (id: string) => `/api/actions/${encodeURIComponent(id)}`
+
 export default function ActionTrackerPage({
   awal,
+  orang,
+  proyek,
   hariIni,
   sekarang,
-  sumber,
+  fokusTabAwal = false,
 }: {
   awal: ActionItem[]
+  orang: Orang[]
+  proyek: Proyek[]
   hariIni: string
   sekarang: string
-  sumber: SumberSinkron[]
+  fokusTabAwal?: boolean
 }) {
+  // ponytail: daftar, hariIni, dan sekarang dibekukan sejak muat pertama; tab yang dibiarkan lewat tengah malam menahan "hari ini" lama sampai dimuat ulang. Upgrade: muat ulang saat visibilitychange.
   const [daftar, setDaftar] = React.useState<ActionItem[]>(awal)
   const [tampilan, setTampilan] = React.useState<Tampilan>("aktif")
   const [tanggal, setTanggal] = React.useState<NilaiTanggal>({
@@ -106,8 +115,11 @@ export default function ActionTrackerPage({
   const fokusTabNantiRef = React.useRef(false)
   const kunciRef = React.useRef(0)
   const daftarRef = React.useRef(daftar)
+  const kirimRef = React.useRef(false)
+  const layarRef = React.useRef<Layar | null>(null)
   const layarTerakhir = React.useRef<Layar | null>(null)
   daftarRef.current = daftar
+  layarRef.current = layar
   if (layar) layarTerakhir.current = layar
 
   const beritahu = React.useCallback(
@@ -170,7 +182,14 @@ export default function ActionTrackerPage({
         : dalamTampilan,
     [dalamTampilan, rentangSah, rentang],
   )
-  const kolom = React.useMemo(() => buatKolom(hariIni), [hariIni])
+  const kolom = React.useMemo(
+    () => buatKolom(hariIni, orang, proyek),
+    [hariIni, orang, proyek],
+  )
+  const facets = React.useMemo(
+    () => buatFacets(orang, proyek),
+    [orang, proyek],
+  )
 
   const fokusTab = () =>
     tabsRef.current
@@ -182,6 +201,10 @@ export default function ActionTrackerPage({
     fokusTabNantiRef.current = false
     fokusTab()
   }, [tampilan])
+
+  React.useEffect(() => {
+    if (fokusTabAwal) fokusTab()
+  }, [])
 
   const fokusSetelahTutup = () => {
     const id = idFokusRef.current
@@ -256,18 +279,84 @@ export default function ActionTrackerPage({
     jalankan: () => pilihTampilan(baru),
   })
 
-  const simpanForm = (draft: DraftAction) => {
+  const segarkan = () =>
+    get<{ items: ActionItem[] }>("/api/actions").then(
+      (jawaban) => setDaftar(jawaban.items),
+      () => undefined,
+    )
+
+  const tutupBila = (dari: Layar, idFokus?: string) => {
+    if (layarRef.current === dari) tutupDialog(idFokus)
+  }
+
+  const kirim = async (
+    dari: Layar,
+    panggil: () => Promise<ActionItem>,
+  ): Promise<{ ok: true; item: ActionItem } | GagalAksi | null> => {
+    if (kirimRef.current) {
+      return {
+        ok: false,
+        pesan: "Perubahan sebelumnya masih disimpan. Coba lagi sebentar.",
+      }
+    }
+    kirimRef.current = true
+    try {
+      return { ok: true, item: await panggil() }
+    } catch (galat) {
+      if (galat instanceof GalatApi && [404, 409].includes(galat.status)) {
+        void segarkan()
+      }
+      if (galat instanceof GalatApi && galat.status === 404) {
+        beritahu(
+          "warning",
+          "Action tidak ditemukan",
+          `${galat.galat} Daftar action sudah diperbarui.`,
+        )
+        tutupBila(dari)
+        return null
+      }
+      const gagal = gagalDari(galat)
+      if (layarRef.current !== dari) {
+        beritahu("danger", "Perubahan belum tersimpan", gagal.pesan)
+        return null
+      }
+      return gagal
+    } finally {
+      kirimRef.current = false
+    }
+  }
+
+  const simpanForm = async (draft: DraftAction): Promise<GagalAksi | null> => {
     if (layar === null) return null
     const lama =
       layar?.jenis === "form" && layar.id
         ? daftar.find((item) => item.id === layar.id)
         : undefined
-    const hasil = lama
-      ? simpanEdit(lama, draft, sekarang, hariIni)
-      : buatAction(draft, daftar, sekarang, hariIni)
-    if (!hasil.ok) return hasil.pesan
+    const pilihan = { orang, proyek }
+    const periksa = lama
+      ? simpanEdit(lama, draft, sekarang, hariIni, pilihan)
+      : buatAction(draft, daftar, sekarang, hariIni, pilihan)
+    if (!periksa.ok) return periksa
+    if (lama && periksa.item === lama) {
+      beritahu("info", "Tidak ada perubahan", `${lama.key} tidak diubah.`)
+      tutupDialog(lama.id)
+      return null
+    }
 
-    const { item, peringatan } = hasil
+    const hasil = await kirim(layar, () =>
+      lama
+        ? send<ActionItem>(
+            "PUT",
+            urlAction(lama.id),
+            inputDari(periksa.item, periksa.item.riwayat?.at(-1)?.catatan ?? null),
+          )
+        : send<ActionItem>("POST", "/api/actions", inputDari(periksa.item)),
+    )
+    if (hasil === null) return null
+    if (!hasil.ok) return hasil
+
+    const { item } = hasil
+    const { peringatan } = periksa
     const tone = peringatan.length > 0 ? "warning" : "success"
     if (!lama) {
       setDaftar((sebelumnya) => [...sebelumnya, item])
@@ -280,8 +369,6 @@ export default function ActionTrackerPage({
         ].join(" "),
         { label: "Lihat detail", jalankan: () => bukaDetail(item) },
       )
-    } else if (item === lama) {
-      beritahu("info", "Tidak ada perubahan", `${item.key} tidak diubah.`)
     } else {
       setDaftar((sebelumnya) => gantiItem(sebelumnya, item))
       beritahu(
@@ -294,14 +381,22 @@ export default function ActionTrackerPage({
         { label: "Lihat detail", jalankan: () => bukaDetail(item) },
       )
     }
-    tutupDialog(item.id)
+    tutupBila(layar, item.id)
     return null
   }
 
-  const simpanSelesai = (item: ActionItem, hasilTeks: string) => {
+  const simpanSelesai = async (
+    item: ActionItem,
+    hasilTeks: string,
+  ): Promise<GagalAksi | null> => {
     if (layar === null) return null
-    const hasil = tandaiSelesai(item, hasilTeks, sekarang)
-    if (!hasil.ok) return hasil.pesan
+    const hasil = await kirim(layar, () =>
+      send<ActionItem>("POST", `${urlAction(item.id)}/selesai`, {
+        hasil: hasilTeks.trim(),
+      }),
+    )
+    if (hasil === null) return null
+    if (!hasil.ok) return hasil
     setDaftar((sebelumnya) => gantiItem(sebelumnya, hasil.item))
     beritahu(
       "success",
@@ -309,18 +404,19 @@ export default function ActionTrackerPage({
       `${item.key} pindah ke Selesai. Hasil dan waktu selesai tersimpan di riwayat.`,
       lihatDi("selesai"),
     )
-    tutupDialog(item.id)
+    tutupBila(layar, item.id)
     return null
   }
 
-  const bukaKembaliAksi = (item: ActionItem) => {
-    if (layar === null) return
-    const hasil = bukaKembali(item, sekarang)
-    if (!hasil.ok) {
-      beritahu("danger", "Action belum dibuka kembali", hasil.pesan)
-      tutupDialog(item.id)
-      return
-    }
+  const bukaKembaliAksi = async (
+    item: ActionItem,
+  ): Promise<GagalAksi | null> => {
+    if (layar === null) return null
+    const hasil = await kirim(layar, () =>
+      send<ActionItem>("POST", `${urlAction(item.id)}/buka-kembali`),
+    )
+    if (hasil === null) return null
+    if (!hasil.ok) return hasil
     const baru = hasil.item
     setDaftar((sebelumnya) => gantiItem(sebelumnya, baru))
     const tujuan = tampilanItem(baru)
@@ -355,17 +451,17 @@ export default function ActionTrackerPage({
         lihatDi("aktif"),
       )
     }
-    tutupDialog(item.id)
+    tutupBila(layar, item.id)
+    return null
   }
 
-  const arsipkanAksi = (item: ActionItem) => {
-    if (layar === null) return
-    const hasil = arsipkan(item, sekarang)
-    if (!hasil.ok) {
-      beritahu("danger", "Action belum diarsipkan", hasil.pesan)
-      tutupDialog(item.id)
-      return
-    }
+  const arsipkanAksi = async (item: ActionItem): Promise<GagalAksi | null> => {
+    if (layar === null) return null
+    const hasil = await kirim(layar, () =>
+      send<ActionItem>("POST", `${urlAction(item.id)}/arsip`),
+    )
+    if (hasil === null) return null
+    if (!hasil.ok) return hasil
     setDaftar((sebelumnya) => gantiItem(sebelumnya, hasil.item))
     beritahu(
       "success",
@@ -373,7 +469,8 @@ export default function ActionTrackerPage({
       `${item.key} pindah ke Arsip. Riwayat dan hasilnya tetap tersimpan.`,
       lihatDi("arsip"),
     )
-    tutupDialog(item.id)
+    tutupBila(layar, item.id)
+    return null
   }
 
   const layarTampil = layar ?? layarTerakhir.current
@@ -444,14 +541,12 @@ export default function ActionTrackerPage({
       >
         <TampilanTabs hitung={hitung} listRef={tabsRef} />
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-0.5">
-          {sumber.map((entri) => (
-            <SourceStamp
-              key={entri.id}
-              source={`${entri.nama}, ${entri.cakupan}`}
-              updatedAt={entri.berhasilPada}
-              state={entri.state ?? undefined}
-            />
-          ))}
+          <SourceStamp source="Workspace lokal" updatedAt={sekarang} />
+          <SourceStamp
+            source="Jira dan Pumble (belum terhubung)"
+            updatedAt={null}
+            state="belum-sinkron"
+          />
         </div>
         <TabsContent
           value={tampilan}
@@ -527,6 +622,8 @@ export default function ActionTrackerPage({
           {layarTampil?.jenis === "detail" && itemDialog ? (
             <DetailAction
               item={itemDialog}
+              orang={orang}
+              proyek={proyek}
               hariIni={hariIni}
               fokus={layarTampil.fokus}
               onEdit={() => setLayar({ jenis: "form", id: itemDialog.id })}
@@ -543,6 +640,8 @@ export default function ActionTrackerPage({
               key={layarTampil.id ?? "baru"}
               awal={itemDialog ? draftDari(itemDialog) : draftKosong(hariIni)}
               item={itemDialog}
+              orang={orang}
+              proyek={proyek}
               hariIni={hariIni}
               konfirmasiBuang={buang !== null}
               onDirtyChange={(kotor) => {
@@ -564,7 +663,6 @@ export default function ActionTrackerPage({
             <SelesaiForm
               key={itemDialog.id}
               item={itemDialog}
-              sekarang={sekarang}
               onBatal={() => keDetail(itemDialog.id, "selesai")}
               onSimpan={(hasil) => simpanSelesai(itemDialog, hasil)}
             />

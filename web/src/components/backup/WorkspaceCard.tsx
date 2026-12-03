@@ -6,25 +6,47 @@ import {
   SourceStamp,
   ToneBadge,
 } from "@/components/data"
-import { bagianWorkspace, workspaceAktifAwal } from "@/fixtures/backup"
-import { SEKARANG } from "@/fixtures/clock"
+import type { InfoMeta } from "@/lib/backup"
 
-export function WorkspaceCard({ path }: { path: string }) {
+const bagianWorkspace = [
+  {
+    path: "db/kolaris-ops.sqlite",
+    deskripsi: "Database utama: action dan riwayatnya, proyek, orang, dan catatan backup.",
+    ikutBackup: true,
+  },
+  {
+    path: "documents/",
+    deskripsi: "Arsip dokumen asli beserta semua versinya.",
+    ikutBackup: true,
+  },
+  {
+    path: "knowledge/",
+    deskripsi: "MoM dan keputusan dalam Markdown, bisa dibuka sebagai vault Obsidian.",
+    ikutBackup: true,
+  },
+  {
+    path: "cache/previews/",
+    deskripsi: "Cache pratinjau dokumen. Dibuat ulang saat dibutuhkan, jadi tidak ikut backup.",
+    ikutBackup: false,
+  },
+]
+
+export function WorkspaceCard({ meta }: { meta: InfoMeta }) {
   return (
     <SectionCard
       index={1}
       title="Workspace aktif"
       description="Data kolaris-ops disimpan di folder lokal di luar repo."
       divider
-      footer={<SourceStamp source="Workspace aktif" updatedAt={SEKARANG} />}
+      footer={<SourceStamp source="Workspace aktif" updatedAt={meta.sekarang} />}
     >
       <div className="flex flex-col gap-4">
         <DetailList columns={2}>
           <DetailItem label="Lokasi" className="col-span-2">
-            <span className="font-mono text-small break-all">{path}</span>
+            <span className="font-mono text-small break-all">{meta.workspace}</span>
           </DetailItem>
           <DetailItem label="Versi skema">
-            <span className="tabular-nums">{workspaceAktifAwal.versiSkema}</span>
+            <span className="tabular-nums">{meta.skemaVersi}</span>
           </DetailItem>
         </DetailList>
 
@@ -45,15 +67,7 @@ export function WorkspaceCard({ path }: { path: string }) {
         </ul>
 
         <Notice tone="info" title="Kredensial integrasi tidak ikut backup">
-          Token Jira dan Pumble tersimpan di Keychain macOS. Setelah pindah ke
-          laptop lain, hubungkan kembali di{" "}
-          <a
-            href="/pengaturan/integrasi"
-            className="font-medium underline underline-offset-2"
-          >
-            Integrasi
-          </a>
-          .
+          Penyimpanan token di Keychain macOS menyusul di tahap integrasi.
         </Notice>
       </div>
     </SectionCard>

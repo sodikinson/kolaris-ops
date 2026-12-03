@@ -1,12 +1,11 @@
 import type {
-  ActionItem,
+  ActionItem as ActionTetap,
   RiwayatAction,
   RiwayatJenis,
   SumberAction,
   SumberJenis,
 } from "../fixtures/actions.ts"
-import { people } from "../fixtures/people.ts"
-import { projects } from "../fixtures/projects.ts"
+import { GalatApi } from "./api.ts"
 import { formatHariTanggal, formatTanggal, type DateInput } from "./format.ts"
 import type { ActionStatus } from "./status.ts"
 import {
@@ -16,6 +15,42 @@ import {
   tanggalDariKunci,
   type KunciTanggal,
 } from "./tanggal.ts"
+
+export type { RiwayatAction, RiwayatJenis, SumberAction, SumberJenis }
+
+export interface ActionItem
+  extends Omit<ActionTetap, "projectId" | "picId" | "nextActorId"> {
+  projectId: string
+  picId: string
+  nextActorId: string
+}
+
+export interface Orang {
+  id: string
+  nama: string
+  peran: string
+}
+
+export interface Proyek {
+  id: string
+  nama: string
+  singkat: string
+  kode: string
+}
+
+export interface DaftarPilihan {
+  orang: readonly { id: string }[]
+  proyek: readonly { id: string }[]
+}
+
+export const namaAktor = (orang: readonly Orang[], id: string) =>
+  id === "ari" ? "Ari" : (orang.find((entri) => entri.id === id)?.nama ?? id)
+
+export const namaProyek = (
+  proyek: readonly Proyek[],
+  id: string,
+  bentuk: "nama" | "singkat" = "singkat",
+) => proyek.find((entri) => entri.id === id)?.[bentuk] ?? id
 
 export const TAMPILAN = [
   "aktif",
@@ -133,11 +168,11 @@ export const tampilanItem = (item: ActionItem): Tampilan =>
       ? "selesai"
       : "aktif"
 
-export function filterTampilan(
-  items: readonly ActionItem[],
+export function filterTampilan<T extends ActionItem>(
+  items: readonly T[],
   tampilan: Tampilan,
   today: KunciTanggal,
-): ActionItem[] {
+): T[] {
   return items.filter((item) => predikatTampilan[tampilan](item, today))
 }
 
@@ -171,10 +206,10 @@ export function rentangMingguIni(today: KunciTanggal): RentangTanggal {
 export const rentangTerbalik = ({ dari, sampai }: RentangTanggal) =>
   dari !== null && sampai !== null && dari > sampai
 
-export function filterRentangFollowUp(
-  items: readonly ActionItem[],
+export function filterRentangFollowUp<T extends ActionItem>(
+  items: readonly T[],
   { dari, sampai }: RentangTanggal,
-): ActionItem[] {
+): T[] {
   return items.filter(
     (item) =>
       (dari === null || item.followUp >= dari) &&
@@ -259,14 +294,16 @@ export const adaGalat = ({
 }: Pick<HasilValidasi, "galat" | "galatSumber">) =>
   Object.keys(galat).length > 0 || Object.keys(galatSumber).length > 0
 
+export type GagalAksi = {
+  ok: false
+  pesan: string
+  galat?: GalatDraft
+  galatSumber?: Record<number, string>
+}
+
 export type HasilAksi =
   | { ok: true; item: ActionItem; peringatan: string[] }
-  | {
-      ok: false
-      pesan: string
-      galat?: GalatDraft
-      galatSumber?: Record<number, string>
-    }
+  | GagalAksi
 
 const STATUS_FORM: readonly ActionStatus[] = [
   "terbuka",
@@ -355,22 +392,27 @@ export const labelHariTanggal = (kunci: KunciTanggal) =>
 
 export function validasiDraft(
   draft: DraftAction,
-  konteks: { today: KunciTanggal; statusAwal?: ActionStatus },
+  konteks: {
+    today: KunciTanggal
+    statusAwal?: ActionStatus
+    pilihan: DaftarPilihan
+  },
 ): HasilValidasi {
+  const { orang, proyek } = konteks.pilihan
   const galat: GalatDraft = {}
   const galatSumber: Record<number, string> = {}
   const peringatan: string[] = []
 
   if (draft.judul.trim() === "") galat.judul = "Judul wajib diisi."
-  if (!projects.some((project) => project.id === draft.projectId)) {
+  if (!proyek.some((entri) => entri.id === draft.projectId)) {
     galat.projectId = "Pilih satu proyek."
   }
-  if (!people.some((person) => person.id === draft.picId)) {
+  if (!orang.some((entri) => entri.id === draft.picId)) {
     galat.picId = "Pilih satu PIC."
   }
   if (
     draft.nextActorId !== "ari" &&
-    !people.some((person) => person.id === draft.nextActorId)
+    !orang.some((entri) => entri.id === draft.nextActorId)
   ) {
     galat.nextActorId = "Pilih pihak yang bertindak berikutnya."
   }
@@ -455,8 +497,9 @@ export function buatAction(
   daftar: readonly ActionItem[],
   now: DateInput,
   today: KunciTanggal,
+  pilihan: DaftarPilihan,
 ): HasilAksi {
-  const validasi = validasiDraft(draft, { today })
+  const validasi = validasiDraft(draft, { today, pilihan })
   if (adaGalat(validasi)) {
     return {
       ok: false,
@@ -478,9 +521,9 @@ export function buatAction(
       id,
       key: tiketPertama?.label ?? kunciLokal(id),
       judul: draft.judul.trim(),
-      projectId: draft.projectId as ActionItem["projectId"],
-      picId: draft.picId as ActionItem["picId"],
-      nextActorId: draft.nextActorId as ActionItem["nextActorId"],
+      projectId: draft.projectId,
+      picId: draft.picId,
+      nextActorId: draft.nextActorId,
       status: draft.status,
       followUp: draft.followUp,
       deadline: draft.deadline,
@@ -522,6 +565,7 @@ export function simpanEdit(
   draft: DraftAction,
   now: DateInput,
   today: KunciTanggal,
+  pilihan: DaftarPilihan,
 ): HasilAksi {
   if (item.diarsipkan === true) {
     return {
@@ -529,7 +573,11 @@ export function simpanEdit(
       pesan: "Action di arsip tidak bisa diedit. Buka kembali dulu.",
     }
   }
-  const validasi = validasiDraft(draft, { today, statusAwal: item.status })
+  const validasi = validasiDraft(draft, {
+    today,
+    statusAwal: item.status,
+    pilihan,
+  })
   if (adaGalat(validasi)) {
     return {
       ok: false,
@@ -548,9 +596,9 @@ export function simpanEdit(
     ...item,
     key: kunciSetelahEdit(item, daftarSumber),
     judul: draft.judul.trim(),
-    projectId: draft.projectId as ActionItem["projectId"],
-    picId: draft.picId as ActionItem["picId"],
-    nextActorId: draft.nextActorId as ActionItem["nextActorId"],
+    projectId: draft.projectId,
+    picId: draft.picId,
+    nextActorId: draft.nextActorId,
     status: draft.status,
     followUp: draft.followUp,
     deadline: draft.deadline,
@@ -666,4 +714,62 @@ export function gantiItem(
   baru: ActionItem,
 ): ActionItem[] {
   return daftar.map((item) => (item.id === baru.id ? baru : item))
+}
+
+export interface ActionInput {
+  judul: string
+  projectId: string
+  picId: string
+  nextActorId: string
+  status: ActionStatus
+  followUp: string
+  deadline: string
+  holding: boolean
+  pertanyaan: string | null
+  daftarSumber: SumberAction[]
+  catatanRiwayat?: string | null
+}
+
+export const inputDari = (
+  item: ActionItem,
+  catatanRiwayat?: string | null,
+): ActionInput => ({
+  judul: item.judul,
+  projectId: item.projectId,
+  picId: item.picId,
+  nextActorId: item.nextActorId,
+  status: item.status,
+  followUp: item.followUp,
+  deadline: item.deadline,
+  holding: item.holding,
+  pertanyaan: item.pertanyaan,
+  daftarSumber: (item.daftarSumber ?? []).map((sumber) => ({ ...sumber })),
+  ...(catatanRiwayat === undefined ? {} : { catatanRiwayat }),
+})
+
+const POLA_FIELD_SUMBER = /^daftarSumber\.(\d+)/
+
+export function gagalDari(galat: unknown): GagalAksi {
+  if (!(galat instanceof GalatApi)) {
+    return { ok: false, pesan: "Permintaan gagal. Coba lagi." }
+  }
+  const galatDraft: GalatDraft = {}
+  const galatSumber: Record<number, string> = {}
+  const lain: string[] = []
+  for (const [nama, pesan] of Object.entries(galat.fields)) {
+    const sumber = POLA_FIELD_SUMBER.exec(nama)
+    if (sumber) {
+      galatSumber[Number(sumber[1])] ??= pesan
+    } else if (URUTAN_FIELD.includes(nama as FieldDraft)) {
+      galatDraft[nama as FieldDraft] = pesan
+    } else if (pesan !== galat.galat) {
+      lain.push(`${nama}: ${pesan}`)
+    }
+  }
+  return {
+    ok: false,
+    pesan: [galat.galat, ...lain].join(" "),
+    galat: galatDraft,
+    galatSumber,
+  }
 }

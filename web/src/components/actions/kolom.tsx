@@ -3,49 +3,56 @@ import {
   createDataTableColumnHelper,
   type DataTableFacet,
 } from "@/components/data-table"
-import type { ActionItem } from "@/fixtures/actions"
-import { actorNames, people, type ActorId } from "@/fixtures/people"
-import { projects } from "@/fixtures/projects"
 import {
   isTerlambat,
   labelTanggal,
+  namaAktor,
+  namaProyek,
   namaSingkat,
   teksCari,
+  type ActionItem,
+  type Orang,
+  type Proyek,
 } from "@/lib/actions"
 import { formatTanggal } from "@/lib/format"
 import { actionStatusMeta, type ActionStatus } from "@/lib/status"
 
 const helper = createDataTableColumnHelper<ActionItem>()
 
-const namaProyek = Object.fromEntries(
-  projects.map((project) => [project.id, project.singkat]),
-)
-
 const statusOptions = (
   Object.entries(actionStatusMeta) as [ActionStatus, { label: string }][]
 ).map(([, meta]) => ({ value: meta.label, label: meta.label }))
 
-export const facets: DataTableFacet[] = [
+export const buatFacets = (
+  orang: readonly Orang[],
+  proyek: readonly Proyek[],
+): DataTableFacet[] => [
   {
     columnId: "pic",
     title: "PIC",
-    options: people.map((person) => ({
-      value: person.nama,
-      label: person.nama,
+    options: orang.map((entri) => ({
+      value: entri.nama,
+      label: entri.nama,
     })),
   },
   {
     columnId: "proyek",
     title: "Proyek",
-    options: projects.map((project) => ({
-      value: project.singkat,
-      label: project.singkat,
+    options: proyek.map((entri) => ({
+      value: entri.singkat,
+      label: entri.singkat,
     })),
   },
   { columnId: "status", title: "Status", options: statusOptions },
 ]
 
-function JudulSel({ item }: { item: ActionItem }) {
+function JudulSel({
+  item,
+  proyek,
+}: {
+  item: ActionItem
+  proyek: readonly Proyek[]
+}) {
   const catatan = item.diarsipkan
     ? " · Diarsipkan"
     : item.selesaiPada
@@ -61,7 +68,7 @@ function JudulSel({ item }: { item: ActionItem }) {
         <span className="font-mono">{item.key}</span>
         <span className="xl:hidden">
           {" · "}
-          {namaProyek[item.projectId]}
+          {namaProyek(proyek, item.projectId)}
           {item.holding ? " · Holding" : ""}
         </span>
         {catatan}
@@ -70,8 +77,13 @@ function JudulSel({ item }: { item: ActionItem }) {
   )
 }
 
-function NamaSel({ id, tebal = false }: { id: ActorId; tebal?: boolean }) {
-  const nama = actorNames[id]
+function NamaSel({
+  nama,
+  tebal = false,
+}: {
+  nama: string
+  tebal?: boolean
+}) {
   return (
     <span className={tebal ? "font-semibold" : undefined}>
       <span aria-hidden="true" title={nama}>
@@ -101,27 +113,31 @@ function TanggalSel({
   )
 }
 
-export function buatKolom(hariIni: string) {
+export function buatKolom(
+  hariIni: string,
+  orang: readonly Orang[],
+  proyek: readonly Proyek[],
+) {
   return helper.columns([
     helper.accessor(teksCari, {
       id: "judul",
       header: "Judul",
       meta: { primary: true },
-      cell: ({ row }) => <JudulSel item={row.original} />,
+      cell: ({ row }) => <JudulSel item={row.original} proyek={proyek} />,
     }),
-    helper.accessor((row) => namaProyek[row.projectId]!, {
+    helper.accessor((row) => namaProyek(proyek, row.projectId), {
       id: "proyek",
       header: "Proyek",
       meta: { width: "8rem", hideBelowXl: true },
       cell: ({ getValue }) => getValue(),
     }),
-    helper.accessor((row) => actorNames[row.picId], {
+    helper.accessor((row) => namaAktor(orang, row.picId), {
       id: "pic",
       header: "PIC",
       meta: { width: "5.5rem" },
-      cell: ({ row }) => <NamaSel id={row.original.picId} />,
+      cell: ({ row }) => <NamaSel nama={namaAktor(orang, row.original.picId)} />,
     }),
-    helper.accessor((row) => actorNames[row.nextActorId], {
+    helper.accessor((row) => namaAktor(orang, row.nextActorId), {
       id: "berikutnya",
       header: () => (
         <span title="Pihak yang perlu bertindak berikutnya">Berikutnya</span>
@@ -129,7 +145,7 @@ export function buatKolom(hariIni: string) {
       meta: { width: "6.25rem" },
       cell: ({ row }) => (
         <NamaSel
-          id={row.original.nextActorId}
+          nama={namaAktor(orang, row.original.nextActorId)}
           tebal={row.original.nextActorId === "ari"}
         />
       ),

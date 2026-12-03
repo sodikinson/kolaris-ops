@@ -1,42 +1,67 @@
 import * as React from "react"
-import {
-  kandidatRestore,
-  kandidatSesi,
-  pengaturanBackupAwal,
-  riwayatBackup,
-  workspaceAktifAwal,
-  type KandidatRestore,
-} from "@/fixtures/backup"
-import type { JalanBackup, PengaturanBackup } from "@/lib/backup"
+import { GagalMuat } from "@/components/data/GagalMuat"
+import { useBackup } from "@/components/data/useBackup"
 import { BackupSekarangCard } from "./BackupSekarangCard"
-import { PengaturanBackupCard } from "./PengaturanBackupCard"
 import { RestoreCard } from "./RestoreCard"
 import { RiwayatBackup } from "./RiwayatBackup"
+import { TujuanBackupCard } from "./TujuanBackupCard"
 import { WorkspaceCard } from "./WorkspaceCard"
 
-export default function BackupHalaman() {
-  const [workspace, setWorkspace] = React.useState(workspaceAktifAwal.path)
-  const [riwayat, setRiwayat] = React.useState<readonly JalanBackup[]>(riwayatBackup)
-  const [pengaturan, setPengaturan] = React.useState<PengaturanBackup>(pengaturanBackupAwal)
-
-  const [kandidat, setKandidat] = React.useState<readonly KandidatRestore[]>(kandidatRestore)
-
-  const catat = React.useCallback((jalan: JalanBackup) => {
-    setRiwayat((sebelumnya) => [...sebelumnya, jalan])
-    if (jalan.hasil === "terverifikasi") {
-      setKandidat((sebelumnya) => [kandidatSesi(jalan), ...sebelumnya])
-    }
-  }, [])
-
+function Kerangka() {
   return (
-    <div className="flex flex-col gap-grid">
-      <div className="grid grid-cols-1 gap-grid xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <BackupSekarangCard riwayat={riwayat} pengaturan={pengaturan} onCatat={catat} />
-        <WorkspaceCard path={workspace} />
+    <div role="status" aria-busy="true" className="flex flex-col gap-grid">
+      <span className="sr-only">Memuat data backup…</span>
+      <div
+        aria-hidden="true"
+        className="grid grid-cols-1 gap-grid xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
+      >
+        <span className="h-[26rem] animate-pulse rounded-xl border bg-card shadow-card" />
+        <span className="h-[26rem] animate-pulse rounded-xl border bg-card shadow-card" />
       </div>
-      <PengaturanBackupCard tersimpan={pengaturan} onSimpan={setPengaturan} />
-      <RiwayatBackup riwayat={riwayat} />
-      <RestoreCard kandidat={kandidat} workspaceAktif={workspace} onBeralih={setWorkspace} />
+      <span
+        aria-hidden="true"
+        className="h-48 animate-pulse rounded-xl border bg-card shadow-card"
+      />
+    </div>
+  )
+}
+
+export default function BackupHalaman() {
+  const { keadaan, muatUlang } = useBackup()
+  const pulihRef = React.useRef(false)
+  const wadahRef = React.useRef<HTMLDivElement>(null)
+  if (keadaan.jenis === "gagal") pulihRef.current = true
+
+  React.useEffect(() => {
+    if (keadaan.jenis === "siap" && pulihRef.current) wadahRef.current?.focus()
+  }, [keadaan.jenis])
+
+  if (keadaan.jenis === "memuat") return <Kerangka />
+  if (keadaan.jenis === "gagal") {
+    return (
+      <GagalMuat
+        judul="Data backup belum dapat dimuat."
+        galat={keadaan.galat}
+        mencoba={keadaan.mencoba}
+        onCobaLagi={muatUlang}
+      />
+    )
+  }
+
+  const { meta, info } = keadaan
+  return (
+    <div
+      ref={wadahRef}
+      tabIndex={-1}
+      className="flex flex-col gap-grid focus-visible:outline-none!"
+    >
+      <div className="grid grid-cols-1 gap-grid xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <BackupSekarangCard info={info} sekarang={meta.sekarang} onSelesai={muatUlang} />
+        <WorkspaceCard meta={meta} />
+      </div>
+      <TujuanBackupCard tujuan={info.tujuan} onTersimpan={muatUlang} />
+      <RiwayatBackup runs={info.runs} />
+      <RestoreCard runs={info.runs} meta={meta} onAktif={muatUlang} />
     </div>
   )
 }

@@ -7,34 +7,60 @@ import {
   type ActionItem,
 } from "../fixtures/actions.ts"
 import { HARI_INI, SEKARANG } from "../fixtures/clock.ts"
+import { people } from "../fixtures/people.ts"
+import { projects } from "../fixtures/projects.ts"
+import { GalatApi } from "./api.ts"
 import {
   adaGalat,
   arsipkan,
   bukaKembali,
-  buatAction,
+  buatAction as buatActionDengan,
   draftDari,
   draftKosong,
   filterRentangFollowUp,
   filterTampilan,
+  gagalDari,
   gantiItem,
   hitungTampilan,
   hrefSumber,
   idBerikut,
+  inputDari,
   isTampilan,
   isTerlambat,
+  namaAktor,
+  namaProyek,
   namaSingkat,
   rentangHariIni,
   rentangMingguIni,
   rentangTerbalik,
-  simpanEdit,
+  simpanEdit as simpanEditDengan,
   tandaiSelesai,
   teksCari,
   teksSumber,
   tampilanItem,
-  validasiDraft,
+  validasiDraft as validasiDraftDengan,
   TAMPILAN,
   type DraftAction,
 } from "./actions.ts"
+
+const PILIHAN = { orang: people, proyek: projects }
+
+const validasiDraft = (
+  draft: DraftAction,
+  konteks: Omit<Parameters<typeof validasiDraftDengan>[1], "pilihan">,
+) => validasiDraftDengan(draft, { ...konteks, pilihan: PILIHAN })
+
+const buatAction = (
+  ...argumen: Parameters<typeof buatActionDengan> extends [...infer A, unknown]
+    ? A
+    : never
+) => buatActionDengan(...argumen, PILIHAN)
+
+const simpanEdit = (
+  ...argumen: Parameters<typeof simpanEditDengan> extends [...infer A, unknown]
+    ? A
+    : never
+) => simpanEditDengan(...argumen, PILIHAN)
 
 const RABU = "2026-12-02"
 const KAMIS = "2026-12-03"
@@ -45,7 +71,7 @@ const ambil = (id: string): ActionItem => {
   return item
 }
 
-const ids = (items: readonly ActionItem[]) => items.map((a) => a.id)
+const ids = (items: readonly { id: string }[]) => items.map((a) => a.id)
 
 const draftSah = (): DraftAction => ({
   ...draftKosong(RABU),
@@ -763,4 +789,102 @@ test("ekspor fixtures isTerlambat dan ringkasanAction tetap ada dan memakai atur
     ids(ringkasanAction.untukHolding),
     ids(filterTampilan(actions, "untuk-holding", HARI_INI)),
   )
+})
+
+test("pilihan proyek dan orang datang dari daftar yang diberikan, bukan dari fixture", () => {
+  const draf: DraftAction = {
+    ...draftSah(),
+    projectId: "p-7f3",
+    picId: "u-91c",
+    nextActorId: "ari",
+  }
+  const fixture = validasiDraft(draf, { today: RABU })
+  assert.ok(fixture.galat.projectId)
+  assert.ok(fixture.galat.picId)
+
+  const nyata = validasiDraftDengan(draf, {
+    today: RABU,
+    pilihan: { orang: [{ id: "u-91c" }], proyek: [{ id: "p-7f3" }] },
+  })
+  assert.deepEqual(nyata.galat, {})
+})
+
+test("nama aktor dan proyek dibaca dari daftar server; id tak dikenal tampil apa adanya", () => {
+  const orang = [{ id: "u-91c", nama: "Rina Pertiwi", peran: "PM" }]
+  const proyek = [
+    { id: "p-7f3", nama: "Portal Baru", singkat: "Portal", kode: "PRT" },
+  ]
+  assert.equal(namaAktor(orang, "ari"), "Ari")
+  assert.equal(namaAktor(orang, "u-91c"), "Rina Pertiwi")
+  assert.equal(namaAktor(orang, "u-hilang"), "u-hilang")
+  assert.equal(namaProyek(proyek, "p-7f3"), "Portal")
+  assert.equal(namaProyek(proyek, "p-7f3", "nama"), "Portal Baru")
+  assert.equal(namaProyek(proyek, "p-hilang"), "p-hilang")
+})
+
+test("inputDari mengambil isian yang sudah dinormalkan dan membawa catatan riwayat hanya bila diberikan", () => {
+  const draf: DraftAction = {
+    ...draftSah(),
+    judul: "  Siapkan bahan  ",
+    pertanyaan: "   ",
+    daftarSumber: [{ jenis: "tiket", label: " atl-118 " }],
+  }
+  const hasil = buatAction(draf, actions, SEKARANG, RABU)
+  assert.ok(hasil.ok)
+  const input = inputDari(hasil.item)
+  assert.equal(input.judul, "Siapkan bahan")
+  assert.equal(input.pertanyaan, null)
+  assert.deepEqual(input.daftarSumber, [{ jenis: "tiket", label: "ATL-118" }])
+  assert.ok(!("catatanRiwayat" in input))
+  assert.ok(!("id" in input) && !("riwayat" in input) && !("key" in input))
+  assert.equal(inputDari(hasil.item, "Diubah: judul").catatanRiwayat, "Diubah: judul")
+  assert.equal(inputDari(hasil.item, null).catatanRiwayat, null)
+})
+
+test("gagalDari memetakan fields server ke isian form dan menyisakan yang tak dikenal di pesan", () => {
+  const gagal = gagalDari(
+    new GalatApi(422, "Periksa isian yang ditandai.", {
+      judul: "Judul wajib diisi.",
+      picId: "Pilih satu PIC.",
+      "daftarSumber.1": "Kunci tiket berformat seperti ATL-118.",
+      "daftarSumber.0.label": "Isi rujukan sumber atau hapus barisnya.",
+      pertanyaan: "Terlalu panjang.",
+    }),
+  )
+  assert.equal(gagal.ok, false)
+  assert.deepEqual(gagal.galat, {
+    judul: "Judul wajib diisi.",
+    picId: "Pilih satu PIC.",
+  })
+  assert.deepEqual(gagal.galatSumber, {
+    0: "Isi rujukan sumber atau hapus barisnya.",
+    1: "Kunci tiket berformat seperti ATL-118.",
+  })
+  assert.equal(
+    gagal.pesan,
+    "Periksa isian yang ditandai. pertanyaan: Terlalu panjang.",
+  )
+})
+
+test("gagalDari tidak mengulang pesan field yang sama dengan galat server", () => {
+  const gagal = gagalDari(
+    new GalatApi(422, "Hasil wajib diisi.", { hasil: "Hasil wajib diisi." }),
+  )
+  assert.equal(gagal.pesan, "Hasil wajib diisi.")
+})
+
+test("gagalDari: galat tanpa fields hanya membawa pesan server; galat bukan GalatApi memberi pesan baku", () => {
+  const konflik = gagalDari(new GalatApi(409, "Action sudah di arsip."))
+  assert.deepEqual(konflik, {
+    ok: false,
+    pesan: "Action sudah di arsip.",
+    galat: {},
+    galatSumber: {},
+  })
+  const tak = gagalDari(new GalatApi(0, "Server lokal tidak dapat dijangkau."))
+  assert.equal(tak.pesan, "Server lokal tidak dapat dijangkau.")
+  assert.deepEqual(gagalDari(new Error("x")), {
+    ok: false,
+    pesan: "Permintaan gagal. Coba lagi.",
+  })
 })

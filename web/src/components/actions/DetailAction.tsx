@@ -1,3 +1,4 @@
+import * as React from "react"
 import {
   Archive,
   CalendarDays,
@@ -12,6 +13,7 @@ import {
 import {
   DetailItem,
   DetailList,
+  Notice,
   StatusBadge,
   ToneBadge,
 } from "@/components/data"
@@ -22,23 +24,23 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import type { ActionItem, SumberJenis } from "@/fixtures/actions"
-import { actorNames } from "@/fixtures/people"
-import { projects } from "@/fixtures/projects"
 import {
   hrefSumber,
   isAktif,
   isTerlambat,
   labelHariTanggal,
+  namaAktor,
+  namaProyek,
   riwayatLabel,
   sumberJenisLabel,
+  type ActionItem,
+  type GagalAksi,
+  type Orang,
+  type Proyek,
+  type SumberJenis,
 } from "@/lib/actions"
 import { formatTanggalJam } from "@/lib/format"
 import { cn } from "@/lib/utils"
-
-const namaProyek = Object.fromEntries(
-  projects.map((project) => [project.id, project.nama]),
-)
 
 const ikonSumber: Record<SumberJenis, LucideIcon> = {
   tiket: Ticket,
@@ -51,6 +53,8 @@ export type FokusDetail = "edit" | "selesai" | "buka" | "arsip"
 
 export function DetailAction({
   item,
+  orang,
+  proyek,
   hariIni,
   fokus,
   onEdit,
@@ -59,13 +63,18 @@ export function DetailAction({
   onArsip,
 }: {
   item: ActionItem
+  orang: readonly Orang[]
+  proyek: readonly Proyek[]
   hariIni: string
   fokus?: FokusDetail
   onEdit: () => void
   onSelesai: () => void
-  onBukaKembali: () => void
+  onBukaKembali: () => Promise<GagalAksi | null>
   onArsip: () => void
 }) {
+  const [pesanGagal, setPesanGagal] = React.useState<string | null>(null)
+  const [mengirim, setMengirim] = React.useState(false)
+  const mengirimRef = React.useRef(false)
   const diarsipkan = item.diarsipkan === true
   const terlambat = isTerlambat(item, hariIni)
   const sumber = item.daftarSumber ?? []
@@ -77,9 +86,23 @@ export function DetailAction({
         <DialogTitle className="wrap-break-word">{item.judul}</DialogTitle>
         <DialogDescription>
           <span className="font-mono">{item.key}</span> ·{" "}
-          {namaProyek[item.projectId]}
+          {namaProyek(proyek, item.projectId, "nama")}
         </DialogDescription>
       </DialogHeader>
+
+      {pesanGagal ? (
+        <Notice
+          tone="danger"
+          title={
+            diarsipkan
+              ? "Action belum dikeluarkan dari arsip"
+              : "Action belum dibuka kembali"
+          }
+          className="shrink-0"
+        >
+          {pesanGagal}
+        </Notice>
+      ) : null}
 
       <div
         role="region"
@@ -108,9 +131,9 @@ export function DetailAction({
         ) : null}
 
         <DetailList columns={2}>
-          <DetailItem label="PIC">{actorNames[item.picId]}</DetailItem>
+          <DetailItem label="PIC">{namaAktor(orang, item.picId)}</DetailItem>
           <DetailItem label="Pihak yang bertindak berikutnya">
-            {actorNames[item.nextActorId]}
+            {namaAktor(orang, item.nextActorId)}
           </DetailItem>
           <DetailItem label="Tanggal follow-up">
             {labelHariTanggal(item.followUp)}
@@ -250,10 +273,23 @@ export function DetailAction({
           <Button
             type="button"
             autoFocus={fokus === "buka"}
-            onClick={onBukaKembali}
+            aria-busy={mengirim}
+            onClick={async () => {
+              if (mengirimRef.current) return
+              mengirimRef.current = true
+              setMengirim(true)
+              const gagal = await onBukaKembali()
+              mengirimRef.current = false
+              setMengirim(false)
+              setPesanGagal(gagal?.pesan ?? null)
+            }}
           >
             <RotateCcw />
-            {diarsipkan ? "Keluarkan dari arsip" : "Buka kembali"}
+            {mengirim
+              ? "Menyimpan…"
+              : diarsipkan
+                ? "Keluarkan dari arsip"
+                : "Buka kembali"}
           </Button>
         )}
       </DialogFooter>

@@ -27,17 +27,3 @@ export const sumberSinkron: readonly SumberSinkron[] = [
     catatan: "Reply thread di 2 channel belum berhasil diambil.",
   },
 ]
-
-export interface BackupTerakhir {
-  selesaiPada: string
-  tujuan: string
-  ukuranMb: number
-  checksum: string
-}
-
-export const backupTerakhir: BackupTerakhir = {
-  selesaiPada: "2026-11-29T14:05:00Z",
-  tujuan: "Drive eksternal Cadangan-Kolaris",
-  ukuranMb: 184,
-  checksum: "sha256:7c4e9a1f03d2b86e5a90c1d47f3b2e68",
-}

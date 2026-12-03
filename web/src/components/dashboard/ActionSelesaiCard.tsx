@@ -21,14 +21,16 @@ export default function ActionSelesaiCard({
   return (
     <SectionCard
       title="Action selesai per minggu"
-      description="Delapan minggu terakhir."
+      description="Delapan minggu terakhir (data contoh, belum dihitung dari workspace)."
       action={
         <TautanKartu
           href={hrefTampilan("selesai")}
           label="Buka action selesai di Action Tracker"
         />
       }
-      footer={<SourceStamp source="Action Tracker" updatedAt={retroSelesaiPada} />}
+      footer={
+        <SourceStamp source="Retrospective mingguan" updatedAt={retroSelesaiPada} />
+      }
       className={className}
       index={index}
       headingLevel={headingLevel}

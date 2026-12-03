@@ -1,0 +1,847 @@
+{
+  "people": [
+    {
+      "id": "sekar",
+      "nama": "Sekar Wulandari",
+      "peran": "Product Manager"
+    },
+    {
+      "id": "bagas",
+      "nama": "Bagas Pramudya",
+      "peran": "Backend Engineer"
+    },
+    {
+      "id": "nirmala",
+      "nama": "Nirmala Kusumo",
+      "peran": "Desainer Produk"
+    },
+    {
+      "id": "taufik",
+      "nama": "Taufik Harahap",
+      "peran": "Data Engineer"
+    },
+    {
+      "id": "laksmi",
+      "nama": "Laksmi Anindita",
+      "peran": "QA Lead"
+    }
+  ],
+  "projects": [
+    {
+      "id": "atlas",
+      "nama": "Portal Mitra Atlas",
+      "singkat": "Portal Atlas",
+      "kode": "ATL"
+    },
+    {
+      "id": "lentera",
+      "nama": "Aplikasi Kasir Lentera",
+      "singkat": "Kasir Lentera",
+      "kode": "LNT"
+    },
+    {
+      "id": "senja",
+      "nama": "Migrasi Gudang Senja",
+      "singkat": "Gudang Senja",
+      "kode": "SNJ"
+    },
+    {
+      "id": "bentala",
+      "nama": "Dasbor Analitik Bentala",
+      "singkat": "Dasbor Bentala",
+      "kode": "BNT"
+    }
+  ],
+  "actions": [
+    {
+      "id": "a01",
+      "key": "ATL-118",
+      "judul": "Finalisasi kontrak API pembayaran mitra",
+      "projectId": "atlas",
+      "picId": "sekar",
+      "nextActorId": "ari",
+      "status": "menunggu",
+      "followUp": "2026-12-02",
+      "deadline": "2026-12-04",
+      "holding": true,
+      "pertanyaan": "Setujui skema bagi hasil 70/30 untuk mitra tahap satu?",
+      "sumber": "Jira ATL-118, standup Pumble 30 Nov",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "ATL-118"
+        },
+        {
+          "jenis": "standup",
+          "label": "Standup Pumble 30 Nov"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-30T02:20:00Z",
+          "catatan": "Dicatat saat Briefing Senin."
+        },
+        {
+          "jenis": "diubah",
+          "pada": "2026-12-01T03:10:00Z",
+          "catatan": "Diubah: status, pihak berikutnya"
+        }
+      ]
+    },
+    {
+      "id": "a02",
+      "key": "ATL-121",
+      "judul": "Uji beban portal pendaftaran mitra",
+      "projectId": "atlas",
+      "picId": "bagas",
+      "nextActorId": "bagas",
+      "status": "berjalan",
+      "followUp": "2026-12-03",
+      "deadline": "2026-12-08",
+      "holding": false,
+      "pertanyaan": null,
+      "sumber": "Jira ATL-121",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "ATL-121"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-30T02:25:00Z",
+          "catatan": null
+        }
+      ]
+    },
+    {
+      "id": "a03",
+      "key": "ATL-124",
+      "judul": "Desain ulang alur verifikasi dokumen mitra",
+      "projectId": "atlas",
+      "picId": "nirmala",
+      "nextActorId": "nirmala",
+      "status": "terbuka",
+      "followUp": "2026-12-07",
+      "deadline": "2026-12-18",
+      "holding": false,
+      "pertanyaan": null,
+      "sumber": "Jira ATL-124, MoM briefing Senin",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "ATL-124"
+        },
+        {
+          "jenis": "dokumen",
+          "label": "MoM Briefing Senin 30 Nov 2026",
+          "ref": "d01"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-30T03:00:00Z",
+          "catatan": null
+        }
+      ]
+    },
+    {
+      "id": "a04",
+      "key": "ATL-109",
+      "judul": "Perbaiki galat sinkron katalog produk mitra",
+      "projectId": "atlas",
+      "picId": "taufik",
+      "nextActorId": "sekar",
+      "status": "blocked",
+      "followUp": "2026-12-01",
+      "deadline": "2026-12-03",
+      "holding": true,
+      "pertanyaan": "Perlu eskalasi ke vendor katalog minggu ini?",
+      "sumber": "Jira ATL-109, standup Pumble 1 Des",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "ATL-109"
+        },
+        {
+          "jenis": "standup",
+          "label": "Standup Pumble 1 Des"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-26T03:00:00Z",
+          "catatan": null
+        },
+        {
+          "jenis": "diubah",
+          "pada": "2026-12-01T03:20:00Z",
+          "catatan": "Diubah: status, follow-up"
+        }
+      ]
+    },
+    {
+      "id": "a05",
+      "key": "ATL-102",
+      "judul": "Rilis versi 1.4 portal mitra",
+      "projectId": "atlas",
+      "picId": "sekar",
+      "nextActorId": "sekar",
+      "status": "selesai",
+      "followUp": "2026-11-27",
+      "deadline": "2026-11-27",
+      "holding": false,
+      "pertanyaan": null,
+      "sumber": "Jira ATL-102",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "ATL-102"
+        }
+      ],
+      "selesaiPada": "2026-11-27T10:15:00Z",
+      "hasil": "Versi 1.4 dirilis ke produksi. Tidak ada galat setelah 24 jam dan mitra pilot sudah memakai portal baru.",
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-16T02:10:00Z",
+          "catatan": null
+        },
+        {
+          "jenis": "selesai",
+          "pada": "2026-11-27T10:15:00Z",
+          "catatan": "Versi 1.4 dirilis ke produksi. Tidak ada galat setelah 24 jam dan mitra pilot sudah memakai portal baru."
+        }
+      ]
+    },
+    {
+      "id": "a06",
+      "key": "ATL-127",
+      "judul": "Dokumentasi integrasi untuk mitra baru",
+      "projectId": "atlas",
+      "picId": "laksmi",
+      "nextActorId": "taufik",
+      "status": "menunggu",
+      "followUp": "2026-12-04",
+      "deadline": "2026-12-11",
+      "holding": false,
+      "pertanyaan": null,
+      "sumber": "Jira ATL-127",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "ATL-127"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-30T03:10:00Z",
+          "catatan": null
+        }
+      ]
+    },
+    {
+      "id": "a07",
+      "key": "LNT-204",
+      "judul": "Migrasi pembayaran QRIS ke penyedia baru",
+      "projectId": "lentera",
+      "picId": "bagas",
+      "nextActorId": "bagas",
+      "status": "berjalan",
+      "followUp": "2026-12-02",
+      "deadline": "2026-12-09",
+      "holding": true,
+      "pertanyaan": null,
+      "sumber": "Jira LNT-204, standup Pumble 2 Des",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "LNT-204"
+        },
+        {
+          "jenis": "standup",
+          "label": "Standup Pumble 2 Des"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-30T02:40:00Z",
+          "catatan": null
+        },
+        {
+          "jenis": "diubah",
+          "pada": "2026-12-02T01:15:00Z",
+          "catatan": "Diubah: follow-up"
+        }
+      ]
+    },
+    {
+      "id": "a08",
+      "key": "LNT-211",
+      "judul": "Perbarui printer struk untuk gerai Surabaya",
+      "projectId": "lentera",
+      "picId": "taufik",
+      "nextActorId": "taufik",
+      "status": "terbuka",
+      "followUp": "2026-12-05",
+      "deadline": "2026-12-15",
+      "holding": false,
+      "pertanyaan": null,
+      "sumber": "Jira LNT-211",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "LNT-211"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-30T03:20:00Z",
+          "catatan": null
+        }
+      ]
+    },
+    {
+      "id": "a09",
+      "key": "LNT-198",
+      "judul": "Audit selisih kas harian gerai percontohan",
+      "projectId": "lentera",
+      "picId": "laksmi",
+      "nextActorId": "ari",
+      "status": "menunggu",
+      "followUp": "2026-12-02",
+      "deadline": "2026-12-05",
+      "holding": true,
+      "pertanyaan": "Apakah selisih di bawah Rp 50.000 per hari dapat ditoleransi?",
+      "sumber": "Jira LNT-198, dokumen audit kas",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "LNT-198"
+        },
+        {
+          "jenis": "dokumen",
+          "label": "Dokumen audit kas"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-30T02:45:00Z",
+          "catatan": null
+        },
+        {
+          "jenis": "diubah",
+          "pada": "2026-12-01T04:00:00Z",
+          "catatan": "Diubah: pertanyaan, pihak berikutnya"
+        }
+      ]
+    },
+    {
+      "id": "a10",
+      "key": "LNT-215",
+      "judul": "Pelatihan kasir gerai baru",
+      "projectId": "lentera",
+      "picId": "nirmala",
+      "nextActorId": "nirmala",
+      "status": "berjalan",
+      "followUp": "2026-12-03",
+      "deadline": "2026-12-10",
+      "holding": false,
+      "pertanyaan": null,
+      "sumber": "Jira LNT-215",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "LNT-215"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-30T03:30:00Z",
+          "catatan": null
+        }
+      ]
+    },
+    {
+      "id": "a11",
+      "key": "LNT-190",
+      "judul": "Sinkronisasi stok offline gerai",
+      "projectId": "lentera",
+      "picId": "bagas",
+      "nextActorId": "taufik",
+      "status": "blocked",
+      "followUp": "2026-11-30",
+      "deadline": "2026-12-04",
+      "holding": false,
+      "pertanyaan": null,
+      "sumber": "Jira LNT-190, standup Pumble 30 Nov",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "LNT-190"
+        },
+        {
+          "jenis": "standup",
+          "label": "Standup Pumble 30 Nov"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-25T03:00:00Z",
+          "catatan": null
+        },
+        {
+          "jenis": "diubah",
+          "pada": "2026-11-30T03:05:00Z",
+          "catatan": "Diubah: status"
+        }
+      ]
+    },
+    {
+      "id": "a12",
+      "key": "LNT-186",
+      "judul": "Rilis fitur diskon bertingkat",
+      "projectId": "lentera",
+      "picId": "sekar",
+      "nextActorId": "sekar",
+      "status": "selesai",
+      "followUp": "2026-11-25",
+      "deadline": "2026-11-27",
+      "holding": false,
+      "pertanyaan": null,
+      "sumber": "Jira LNT-186",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "LNT-186"
+        }
+      ],
+      "selesaiPada": "2026-11-27T09:40:00Z",
+      "hasil": "Diskon bertingkat aktif di semua gerai percontohan; laporan penjualan cocok dengan perhitungan kasir.",
+      "diarsipkan": true,
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-17T02:00:00Z",
+          "catatan": null
+        },
+        {
+          "jenis": "selesai",
+          "pada": "2026-11-27T09:40:00Z",
+          "catatan": "Diskon bertingkat aktif di semua gerai percontohan; laporan penjualan cocok dengan perhitungan kasir."
+        },
+        {
+          "jenis": "diarsipkan",
+          "pada": "2026-11-30T02:40:00Z",
+          "catatan": "Dirapikan setelah Briefing Senin."
+        }
+      ]
+    },
+    {
+      "id": "a13",
+      "key": "SNJ-302",
+      "judul": "Petakan struktur data gudang lama",
+      "projectId": "senja",
+      "picId": "taufik",
+      "nextActorId": "taufik",
+      "status": "berjalan",
+      "followUp": "2026-12-02",
+      "deadline": "2026-12-11",
+      "holding": false,
+      "pertanyaan": null,
+      "sumber": "Jira SNJ-302",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "SNJ-302"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-30T02:50:00Z",
+          "catatan": null
+        }
+      ]
+    },
+    {
+      "id": "a14",
+      "key": "SNJ-305",
+      "judul": "Keputusan vendor pemindai barcode gudang",
+      "projectId": "senja",
+      "picId": "laksmi",
+      "nextActorId": "ari",
+      "status": "menunggu",
+      "followUp": "2026-12-03",
+      "deadline": "2026-12-07",
+      "holding": true,
+      "pertanyaan": "Pilih vendor A (harga lebih rendah) atau vendor B (garansi lebih panjang)?",
+      "sumber": "Jira SNJ-305, MoM weekly Holding 27 Nov",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "SNJ-305"
+        },
+        {
+          "jenis": "dokumen",
+          "label": "MoM Weekly Holding 27 Nov 2026",
+          "ref": "d02"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-27T09:30:00Z",
+          "catatan": "Dicatat dari weekly Holding."
+        }
+      ]
+    },
+    {
+      "id": "a15",
+      "key": "SNJ-298",
+      "judul": "Validasi hasil impor data stok tahap satu",
+      "projectId": "senja",
+      "picId": "nirmala",
+      "nextActorId": "nirmala",
+      "status": "berjalan",
+      "followUp": "2026-12-04",
+      "deadline": "2026-12-09",
+      "holding": false,
+      "pertanyaan": null,
+      "sumber": "Jira SNJ-298",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "SNJ-298"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-30T03:15:00Z",
+          "catatan": null
+        }
+      ]
+    },
+    {
+      "id": "a16",
+      "key": "SNJ-310",
+      "judul": "Jadwalkan jendela migrasi akhir pekan",
+      "projectId": "senja",
+      "picId": "sekar",
+      "nextActorId": "sekar",
+      "status": "terbuka",
+      "followUp": "2026-12-08",
+      "deadline": "2026-12-20",
+      "holding": true,
+      "pertanyaan": null,
+      "sumber": "Jira SNJ-310, MoM briefing Senin",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "SNJ-310"
+        },
+        {
+          "jenis": "dokumen",
+          "label": "MoM Briefing Senin 30 Nov 2026",
+          "ref": "d01"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-30T03:00:00Z",
+          "catatan": null
+        }
+      ]
+    },
+    {
+      "id": "a17",
+      "key": "SNJ-290",
+      "judul": "Bersihkan data duplikat pemasok",
+      "projectId": "senja",
+      "picId": "taufik",
+      "nextActorId": "taufik",
+      "status": "selesai",
+      "followUp": "2026-11-26",
+      "deadline": "2026-11-30",
+      "holding": false,
+      "pertanyaan": null,
+      "sumber": "Jira SNJ-290",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "SNJ-290"
+        }
+      ],
+      "selesaiPada": "2026-11-30T08:30:00Z",
+      "hasil": "Data pemasok ganda berkurang dari 312 menjadi 0 dan hasilnya dikonfirmasi tim gudang.",
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-18T02:30:00Z",
+          "catatan": null
+        },
+        {
+          "jenis": "selesai",
+          "pada": "2026-11-26T09:00:00Z",
+          "catatan": "Pembersihan tahap satu selesai."
+        },
+        {
+          "jenis": "dibuka-kembali",
+          "pada": "2026-11-27T03:00:00Z",
+          "catatan": "Hasil sebelumnya: Pembersihan tahap satu selesai."
+        },
+        {
+          "jenis": "selesai",
+          "pada": "2026-11-30T08:30:00Z",
+          "catatan": "Data pemasok ganda berkurang dari 312 menjadi 0 dan hasilnya dikonfirmasi tim gudang."
+        }
+      ]
+    },
+    {
+      "id": "a18",
+      "key": "SNJ-312",
+      "judul": "Tetapkan hak akses gudang cabang",
+      "projectId": "senja",
+      "picId": "bagas",
+      "nextActorId": "ari",
+      "status": "blocked",
+      "followUp": "2026-12-01",
+      "deadline": "2026-12-04",
+      "holding": false,
+      "pertanyaan": "Siapa pemilik persetujuan akses untuk gudang cabang?",
+      "sumber": "Jira SNJ-312, standup Pumble 1 Des",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "SNJ-312"
+        },
+        {
+          "jenis": "standup",
+          "label": "Standup Pumble 1 Des"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-12-01T03:30:00Z",
+          "catatan": null
+        },
+        {
+          "jenis": "diubah",
+          "pada": "2026-12-01T08:00:00Z",
+          "catatan": "Diubah: status, pihak berikutnya"
+        }
+      ]
+    },
+    {
+      "id": "a19",
+      "key": "BNT-401",
+      "judul": "Rancang metrik utama dasbor mitra",
+      "projectId": "bentala",
+      "picId": "nirmala",
+      "nextActorId": "nirmala",
+      "status": "berjalan",
+      "followUp": "2026-12-03",
+      "deadline": "2026-12-10",
+      "holding": false,
+      "pertanyaan": null,
+      "sumber": "Jira BNT-401",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "BNT-401"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-30T03:40:00Z",
+          "catatan": null
+        }
+      ]
+    },
+    {
+      "id": "a20",
+      "key": "BNT-405",
+      "judul": "Hubungkan sumber data penjualan harian",
+      "projectId": "bentala",
+      "picId": "bagas",
+      "nextActorId": "bagas",
+      "status": "terbuka",
+      "followUp": "2026-12-02",
+      "deadline": "2026-12-12",
+      "holding": false,
+      "pertanyaan": null,
+      "sumber": "Jira BNT-405",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "BNT-405"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-30T03:45:00Z",
+          "catatan": null
+        }
+      ]
+    },
+    {
+      "id": "a21",
+      "key": "BNT-398",
+      "judul": "Tinjau hasil prototipe bersama tim komersial",
+      "projectId": "bentala",
+      "picId": "laksmi",
+      "nextActorId": "sekar",
+      "status": "menunggu",
+      "followUp": "2026-12-02",
+      "deadline": "2026-12-04",
+      "holding": false,
+      "pertanyaan": null,
+      "sumber": "Jira BNT-398, standup Pumble 2 Des",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "BNT-398"
+        },
+        {
+          "jenis": "standup",
+          "label": "Standup Pumble 2 Des"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-30T03:50:00Z",
+          "catatan": null
+        },
+        {
+          "jenis": "diubah",
+          "pada": "2026-12-02T01:20:00Z",
+          "catatan": "Diubah: status, pihak berikutnya"
+        }
+      ]
+    },
+    {
+      "id": "a22",
+      "key": "BNT-409",
+      "judul": "Tetapkan target KPI kuartal pertama",
+      "projectId": "bentala",
+      "picId": "sekar",
+      "nextActorId": "sekar",
+      "status": "terbuka",
+      "followUp": "2026-12-09",
+      "deadline": "2026-12-18",
+      "holding": true,
+      "pertanyaan": null,
+      "sumber": "Jira BNT-409, MoM monthly Holding",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "BNT-409"
+        },
+        {
+          "jenis": "dokumen",
+          "label": "MoM Monthly Holding November 2026",
+          "ref": "d03"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-27T10:00:00Z",
+          "catatan": "Dicatat dari monthly Holding."
+        }
+      ]
+    },
+    {
+      "id": "a23",
+      "key": "BNT-392",
+      "judul": "Ekspor laporan mingguan format XLSX",
+      "projectId": "bentala",
+      "picId": "taufik",
+      "nextActorId": "taufik",
+      "status": "selesai",
+      "followUp": "2026-11-27",
+      "deadline": "2026-11-27",
+      "holding": false,
+      "pertanyaan": null,
+      "sumber": "Jira BNT-392",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "BNT-392"
+        }
+      ],
+      "selesaiPada": "2026-11-27T08:20:00Z",
+      "hasil": "Ekspor XLSX mingguan berjalan; kolom tanggal dan angka bertipe sesuai dan terbuka di aplikasi spreadsheet standar.",
+      "diarsipkan": true,
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-19T02:00:00Z",
+          "catatan": null
+        },
+        {
+          "jenis": "selesai",
+          "pada": "2026-11-27T08:20:00Z",
+          "catatan": "Ekspor XLSX mingguan berjalan; kolom tanggal dan angka bertipe sesuai dan terbuka di aplikasi spreadsheet standar."
+        },
+        {
+          "jenis": "diarsipkan",
+          "pada": "2026-11-30T02:40:00Z",
+          "catatan": "Dirapikan setelah Briefing Senin."
+        }
+      ]
+    },
+    {
+      "id": "a24",
+      "key": "BNT-412",
+      "judul": "Pastikan sumber data tidak menyimpan data pribadi",
+      "projectId": "bentala",
+      "picId": "laksmi",
+      "nextActorId": "taufik",
+      "status": "menunggu",
+      "followUp": "2026-12-01",
+      "deadline": "2026-12-08",
+      "holding": false,
+      "pertanyaan": null,
+      "sumber": "Jira BNT-412, dokumen kebijakan data",
+      "daftarSumber": [
+        {
+          "jenis": "tiket",
+          "label": "BNT-412"
+        },
+        {
+          "jenis": "dokumen",
+          "label": "Dokumen kebijakan data"
+        }
+      ],
+      "riwayat": [
+        {
+          "jenis": "dibuat",
+          "pada": "2026-11-30T04:00:00Z",
+          "catatan": null
+        },
+        {
+          "jenis": "diubah",
+          "pada": "2026-12-01T05:00:00Z",
+          "catatan": "Diubah: pihak berikutnya"
+        }
+      ]
+    }
+  ]
+}

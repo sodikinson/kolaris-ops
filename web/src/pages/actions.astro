@@ -1,20 +1,10 @@
 ---
-import ActionTrackerPage from "@/components/actions/ActionTrackerPage"
-import { actions } from "@/fixtures/actions"
-import { HARI_INI, SEKARANG } from "@/fixtures/clock"
-import { sumberSinkron } from "@/fixtures/sync"
+import ActionTrackerMuat from "@/components/actions/ActionTrackerMuat"
 import AppLayout from "@/layouts/AppLayout.astro"
-import { formatHariTanggal } from "@/lib/format"
 
-const subtitle = `${formatHariTanggal(SEKARANG)} · follow-up, keputusan, dan tindak lanjut Holding`
+const subtitle = "Follow-up, keputusan, dan tindak lanjut Holding"
 ---
 
 <AppLayout title="Action Tracker" subtitle={subtitle}>
-  <ActionTrackerPage
-    client:load
-    awal={[...actions]}
-    hariIni={HARI_INI}
-    sekarang={SEKARANG.toISOString()}
-    sumber={[...sumberSinkron]}
-  />
+  <ActionTrackerMuat client:load />
 </AppLayout>

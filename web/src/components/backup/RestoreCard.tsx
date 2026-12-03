@@ -1,21 +1,17 @@
 import * as React from "react"
-import { ArchiveRestore, ArrowLeft, ArrowRight, CircleAlert } from "lucide-react"
+import { flushSync } from "react-dom"
+import { ArchiveRestore, LoaderCircle, ShieldCheck } from "lucide-react"
 import {
   DetailItem,
   DetailList,
   Field,
   Notice,
-  RadioCard,
   SectionCard,
   Stepper,
-  ToneBadge,
-  type NoticeTone,
-  type StepStatus,
 } from "@/components/data"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -23,626 +19,422 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { tujuanBackup, type KandidatRestore } from "@/fixtures/backup"
-import { formatAngka, formatJam } from "@/lib/format"
+import { send, type GalatApi } from "@/lib/api"
 import {
-  VERSI_SKEMA_APLIKASI,
-  alasanPaketTakTerbaca,
-  awalRestore,
-  beralih,
-  formatUkuranMb,
-  lanjutKeBeralih,
-  lanjutKeDirektori,
-  mulaiRestoreBaru,
-  pilihPaket,
-  pulihkan,
-  terpakaiDariTujuan,
-  ulangiRestore,
-  urutanRestore,
-  usulanDirektori,
-  validasiDirektori,
-  validasiRestore,
-  verifikasiLulus,
-  type KeadaanRestore,
-  type KodeMasalah,
+  langkahRestore,
+  usulanDirektoriPulih,
+  type BackupRun,
+  type HasilAktifkan,
+  type HasilRestore,
+  type InfoMeta,
+  type ValidasiRestore,
 } from "@/lib/backup"
-import { BarisPemeriksaan, DaftarPemeriksaan } from "./bagian"
-import { ringkasChecksum } from "./meta"
+import { formatAngka, formatTanggalJam } from "@/lib/format"
+import { cn } from "@/lib/utils"
+import { WorkspaceBerikutnya } from "@/components/data/WorkspaceBerikutnya"
 
-const langkahUi = [
-  { id: "pilih", label: "Pilih paket" },
-  { id: "validasi", label: "Validasi" },
-  { id: "direktori", label: "Direktori baru" },
-  { id: "verifikasi", label: "Verifikasi" },
-  { id: "beralih", label: "Beralih workspace" },
-] as const
+type Langkah = "validasi" | "pulihkan" | "aktifkan"
 
-function statusLangkah(i: number, keadaan: KeadaanRestore): StepStatus {
-  const sekarang = urutanRestore.indexOf(keadaan.langkah)
-  if (i < sekarang) return "selesai"
-  if (i > sekarang) return "berikutnya"
-  return keadaan.langkah === "validasi" && keadaan.masalah.length > 0
-    ? "ditolak"
-    : "sekarang"
+const judulGagal: Record<Langkah, string> = {
+  validasi: "Paket belum dapat divalidasi",
+  pulihkan: "Restore tidak berjalan",
+  aktifkan: "Workspace belum diaktifkan",
 }
 
-function Langkah({ keadaan }: { keadaan: KeadaanRestore }) {
-  return (
-    <Stepper
-      ariaLabel="Langkah restore"
-      items={langkahUi.map((langkah, i) => ({
-        id: langkah.id,
-        label: langkah.label,
-        status: statusLangkah(i, keadaan),
-      }))}
-    />
-  )
-}
+const gabung = (galat: string, field: string) => (field === galat ? galat : `${galat} ${field}`)
 
-const kelompokValidasi: readonly {
-  label: string
-  kode: readonly KodeMasalah[]
-}[] = [
-  { label: "Versi paket", kode: ["versi-paket"] },
-  { label: "Versi skema", kode: ["versi-skema"] },
-  { label: "Checksum berkas", kode: ["checksum"] },
-  { label: "Kelengkapan berkas dan manifest", kode: ["berkas-hilang", "manifest", "path"] },
-]
+const kutip = (teks: string) => `'${teks.replaceAll("'", "'\\''")}'`
 
-function rincianLulus(label: string, kandidat: KandidatRestore): string {
-  const { manifest } = kandidat.paket
-  const jumlah = formatAngka(manifest.berkas.length)
-  switch (label) {
-    case "Versi paket":
-      return `Paket versi ${manifest.versiPaket} dapat dibaca aplikasi ini.`
-    case "Versi skema":
-      return `Skema ${manifest.versiSkema} didukung (aplikasi memakai skema ${VERSI_SKEMA_APLIKASI}).`
-    case "Checksum berkas":
-      return `${jumlah} berkas cocok dengan checksum di manifest.`
-    default:
-      return `Semua ${jumlah} berkas yang dirujuk manifest ada di paket.`
-  }
-}
-
-interface Catatan {
-  tone: NoticeTone
-  title: string
-  isi: string
-}
-
-const sumberKandidat = (kandidat: KandidatRestore) =>
-  tujuanBackup.find((item) => item.id === kandidat.tujuanId)!
-
-function OpsiKandidat({
-  item,
-  terpilih,
-  galat,
-  onPilih,
+function Tombol({
+  memuat,
+  terkunci,
+  ikon,
+  teks,
+  teksSibuk,
+  className,
+  ...props
 }: {
-  item: KandidatRestore
-  terpilih: boolean
-  galat: boolean
-  onPilih: () => void
-}) {
-  const takTerbaca = alasanPaketTakTerbaca(sumberKandidat(item))
-
+  memuat?: boolean
+  terkunci: boolean
+  ikon: React.ReactNode
+  teks: string
+  teksSibuk?: string
+} & React.ComponentProps<typeof Button>) {
   return (
-    <RadioCard
-      name="paket-restore"
-      value={item.id}
-      checked={terpilih}
-      disabled={takTerbaca !== null}
-      aria-invalid={galat ? true : undefined}
-      onChange={onPilih}
+    <Button
+      {...props}
+      aria-disabled={terkunci || undefined}
+      className={cn(terkunci && "cursor-progress", className)}
     >
-      <span className="flex flex-wrap items-baseline gap-x-2">
-        <span className="w-fit rounded-sm text-body font-semibold text-foreground">
-          {item.judul}
-        </span>
-        <span className="text-small text-muted-foreground">{formatJam(item.dibuatPada)}</span>
-      </span>
-      <span className="text-small text-muted-foreground">
-        {item.sumber} · {formatUkuranMb(item.ukuranMb)} · skema {item.paket.manifest.versiSkema}
-      </span>
-      <span className="font-mono text-caption text-muted-foreground">
-        {ringkasChecksum(item.checksum)}
-      </span>
-      {item.jalanId === null ? (
-        <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted-foreground">
-          <ToneBadge tone="info" dot>
-            Tidak ada di riwayat backup
-          </ToneBadge>
-          Paket dari instalasi atau versi lain; divalidasi dulu sebelum bisa dipulihkan.
-        </span>
-      ) : null}
-      {takTerbaca ? (
-        <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted-foreground">
-          <ToneBadge tone="warning" dot>
-            Drive tidak tersambung
-          </ToneBadge>
-          {takTerbaca}
-        </span>
-      ) : null}
-    </RadioCard>
+      {memuat ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : ikon}
+      {memuat ? teksSibuk : teks}
+    </Button>
   )
 }
 
-export interface RestoreCardProps {
-  kandidat: readonly KandidatRestore[]
-  workspaceAktif: string
-  onBeralih: (path: string) => void
-}
-
-export function RestoreCard({ kandidat: daftarKandidat, workspaceAktif, onBeralih }: RestoreCardProps) {
-  const [k, setK] = React.useState(() =>
-    awalRestore(workspaceAktif, terpakaiDariTujuan(tujuanBackup)),
+export function RestoreCard({
+  runs,
+  meta,
+  onAktif,
+}: {
+  runs: BackupRun[]
+  meta: InfoMeta
+  onAktif: () => void
+}) {
+  const paketTersedia = runs.flatMap((run) =>
+    run.status === "terverifikasi" && run.paket ? [run.paket] : [],
   )
-  const [galatPilih, setGalatPilih] = React.useState<string | null>(null)
-  const [direktori, setDirektori] = React.useState("")
+  const [paket, setPaket] = React.useState(paketTersedia[0] ?? "")
+  const [direktori, setDirektori] = React.useState(() =>
+    usulanDirektoriPulih(meta.workspace, meta.hariIni),
+  )
+  const [validasi, setValidasi] = React.useState<ValidasiRestore | null>(null)
+  const [paketDitolak, setPaketDitolak] = React.useState(false)
+  const [hasil, setHasil] = React.useState<HasilRestore | null>(null)
+  const [aktif, setAktif] = React.useState<HasilAktifkan | null>(null)
+  const [sibuk, setSibuk] = React.useState<Langkah | null>(null)
+  const [galat, setGalat] = React.useState<{ langkah: Langkah; isi: string } | null>(null)
+  const [galatPaket, setGalatPaket] = React.useState<string | null>(null)
   const [galatDirektori, setGalatDirektori] = React.useState<string | null>(null)
-  const [catatan, setCatatan] = React.useState<Catatan | null>(null)
-  const [dialogTerbuka, setDialogTerbuka] = React.useState(false)
-  const [peralihan, setPeralihan] = React.useState<{ dari: string; ke: string } | null>(null)
-
-  const judulRef = React.useRef<HTMLHeadingElement>(null)
-  const daftarPaketRef = React.useRef<HTMLFieldSetElement>(null)
+  const [konfirmasi, setKonfirmasi] = React.useState(false)
+  const sibukRef = React.useRef(false)
+  const paketRef = React.useRef<HTMLInputElement>(null)
   const direktoriRef = React.useRef<HTMLInputElement>(null)
-  const pembukaRef = React.useRef<HTMLElement | null>(null)
-  const langkahSebelumnya = React.useRef(k.langkah)
-  const galatPilihId = React.useId()
+  const validRef = React.useRef<HTMLDivElement>(null)
+  const hasilRef = React.useRef<HTMLDivElement>(null)
+  const restartRef = React.useRef<HTMLDivElement>(null)
+  const aktifkanRef = React.useRef<HTMLButtonElement>(null)
+  const fokusRestartRef = React.useRef(false)
+  const daftarId = React.useId()
 
-  const kandidat = daftarKandidat.find((item) => item.id === k.paketId)
-  const ditolak = k.langkah === "validasi" && k.masalah.length > 0
+  const { status, boleh } = langkahRestore({ validasi, paketDitolak, hasil, aktif })
+  const menunggu = aktif?.workspace ?? meta.workspaceBerikutnya
+  const terkunci = sibuk !== null
 
   React.useEffect(() => {
-    if (langkahSebelumnya.current === k.langkah) return
-    langkahSebelumnya.current = k.langkah
-    judulRef.current?.focus()
-  }, [k.langkah])
+    if (validasi?.valid) validRef.current?.focus()
+  }, [validasi])
+  React.useEffect(() => {
+    if (hasil) hasilRef.current?.focus()
+  }, [hasil])
 
-  const validasi = (event: React.SubmitEvent) => {
-    event.preventDefault()
-    if (!kandidat) {
-      setGalatPilih("Pilih satu paket backup untuk divalidasi.")
-      daftarPaketRef.current?.querySelector("input")?.focus()
-      return
-    }
-    setGalatPilih(null)
-    setCatatan(null)
-    setK(validasiRestore(k, kandidat.paket))
+  const tandai = (field: "paket" | "direktori", pesan: string) => {
+    const input = field === "paket" ? paketRef : direktoriRef
+    flushSync(() => (field === "paket" ? setGalatPaket(pesan) : setGalatDirektori(pesan)))
+    input.current?.focus()
   }
 
-  const keDirektori = () => {
-    if (!kandidat) return
-    setDirektori(usulanDirektori(k.workspaceAktif, kandidat.dibuatPada, k.terpakai))
+  const jalankan = async (langkah: Langkah, kerja: () => Promise<void>) => {
+    sibukRef.current = true
+    setSibuk(langkah)
+    setGalat(null)
+    try {
+      await kerja()
+    } catch (e) {
+      const { galat: pesan, fields } = e as GalatApi
+      if (langkah === "pulihkan" && fields.paket) {
+        setValidasi(null)
+        setPaketDitolak(true)
+        setGalat({ langkah, isi: pesan })
+        tandai("paket", fields.paket)
+      } else if (fields.direktoriBaru) {
+        tandai("direktori", gabung(pesan, fields.direktoriBaru))
+      } else {
+        setGalat({ langkah, isi: pesan })
+      }
+    } finally {
+      sibukRef.current = false
+      setSibuk(null)
+    }
+  }
+
+  const cekPaket = (event: React.SubmitEvent) => {
+    event.preventDefault()
+    if (sibukRef.current) return
+    if (paket.trim() === "") {
+      tandai("paket", "Isi path folder paket backup.")
+      return
+    }
+    setValidasi(null)
+    setPaketDitolak(false)
+    setHasil(null)
+    setAktif(null)
+    setGalatPaket(null)
     setGalatDirektori(null)
-    setK(lanjutKeDirektori(k))
+    void jalankan("validasi", async () => {
+      setValidasi(await send<ValidasiRestore>("POST", "/api/restore/validasi", { paket: paket.trim() }))
+    })
   }
 
-  const pulihkanKeDirektori = (event: React.SubmitEvent) => {
-    event.preventDefault()
-    if (!kandidat?.ringkasan) return
-    const galat = validasiDirektori(direktori, k.workspaceAktif, k.terpakai)
-    setGalatDirektori(galat)
-    if (galat) {
-      direktoriRef.current?.focus()
+  const pulihkan = () => {
+    if (sibukRef.current || !boleh.pulihkan) return
+    setGalatDirektori(null)
+    if (direktori.trim() === "") {
+      tandai("direktori", "Isi path direktori baru.")
       return
     }
-    setK(pulihkan(k, direktori, kandidat.ringkasan))
+    void jalankan("pulihkan", async () => {
+      setHasil(
+        await send<HasilRestore>("POST", "/api/restore", {
+          paket: paket.trim(),
+          direktoriBaru: direktori.trim(),
+        }),
+      )
+    })
   }
 
-  const mulaiLagi = (catatanBaru: Catatan | null) => {
-    setCatatan(catatanBaru)
-    setGalatPilih(null)
-    setK(ulangiRestore(k))
+  const aktifkan = async () => {
+    if (sibukRef.current || !hasil || !boleh.aktifkan) return
+    await jalankan("aktifkan", async () => {
+      setAktif(
+        await send<HasilAktifkan>("POST", "/api/restore/aktifkan", { direktori: hasil.direktori }),
+      )
+      fokusRestartRef.current = true
+      onAktif()
+    })
+    setKonfirmasi(false)
   }
 
-  const konfirmasiBeralih = () => {
-    const berikutnya = beralih(k)
-    setK(berikutnya)
-    setDialogTerbuka(false)
-    onBeralih(berikutnya.workspaceAktif)
-  }
-
-  const verifikasiOk = verifikasiLulus(k)
+  const gagal = (langkah: Langkah) =>
+    galat?.langkah === langkah ? (
+      <Notice tone="danger" title={judulGagal[langkah]}>
+        {galat.isi}
+      </Notice>
+    ) : null
 
   return (
     <SectionCard
-      index={4}
-      title="Restore ke workspace baru"
-      description="Paket divalidasi, dipulihkan ke direktori baru, lalu diperiksa. Workspace aktif tidak disentuh sampai Anda sendiri memilih beralih."
+      index={3}
+      title="Restore ke direktori baru"
+      description="Paket divalidasi dulu, lalu ditulis ke direktori baru. Workspace aktif tidak disentuh."
       divider
     >
-      <div className="flex flex-col gap-5">
-        <Langkah keadaan={k} />
+      <div
+        className="flex flex-col gap-5"
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && event.repeat) event.preventDefault()
+        }}
+      >
+        {menunggu ? (
+          <WorkspaceBerikutnya ref={restartRef} tabIndex={-1} workspace={menunggu} />
+        ) : null}
 
-        <div className="flex flex-col gap-4">
-          {k.langkah === "pilih" ? (
-            <>
-              <div className="flex flex-col gap-0.5">
-                <h3
-                  ref={judulRef}
-                  tabIndex={-1}
-                  className="w-fit rounded-sm text-body font-semibold text-foreground"
-                >
-                  Pilih paket backup
-                </h3>
-                <p className="text-small text-muted-foreground">
-                  Paket yang ditemukan di folder tujuan backup. Paket di drive yang
-                  tidak tersambung belum bisa dibaca. Validasi berjalan sebelum apa
-                  pun dipulihkan.
-                </p>
-              </div>
-              {catatan ? (
-                <Notice
-                  tone={catatan.tone}
-                  title={catatan.title}
-                  onDismiss={() => {
-                    setCatatan(null)
-                    judulRef.current?.focus()
+        <Stepper
+          ariaLabel="Langkah restore"
+          items={[
+            { id: "validasi", label: "Validasi paket", status: status[0] },
+            { id: "pulihkan", label: "Pulihkan ke direktori baru", status: status[1] },
+            {
+              id: "aktifkan",
+              label: "Aktifkan workspace",
+              status: status[2],
+              caption: aktif ? "Berlaku saat start berikutnya" : undefined,
+            },
+          ]}
+        />
+
+        <form noValidate onSubmit={cekPaket} className="flex flex-col gap-3">
+          <Field
+            label="Folder paket backup"
+            hint="Folder paket (kolaris-ops-…) di drive eksternal, bukan folder tujuan di atasnya."
+            error={galatPaket ?? undefined}
+          >
+            {(control) => (
+              <Input
+                {...control}
+                ref={paketRef}
+                value={paket}
+                readOnly={terkunci}
+                onChange={(event) => {
+                  setPaket(event.target.value)
+                  setValidasi(null)
+                  setPaketDitolak(false)
+                  setGalatPaket(null)
+                  setGalat((lama) => (lama?.langkah === "aktifkan" ? lama : null))
+                }}
+                list={daftarId}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="/Volumes/Cadangan/kolaris-ops/kolaris-ops-20261203T020100Z"
+                className="font-mono"
+              />
+            )}
+          </Field>
+          <datalist id={daftarId}>
+            {paketTersedia.map((path) => (
+              <option key={path} value={path} />
+            ))}
+          </datalist>
+          <div>
+            <Tombol
+              type="submit"
+              variant={validasi?.valid ? "outline" : "default"}
+              memuat={sibuk === "validasi"}
+              terkunci={terkunci}
+              ikon={<ShieldCheck aria-hidden="true" />}
+              teks="Validasi paket"
+              teksSibuk="Memvalidasi…"
+            />
+          </div>
+        </form>
+
+        {validasi?.valid ? (
+          <Notice ref={validRef} tabIndex={-1} tone="success" title="Paket valid">
+            Versi, kelengkapan, dan checksum setiap berkas cocok dengan manifest. Skema{" "}
+            {validasi.skemaVersi}
+            {validasi.dibuatPada ? `, dibuat ${formatTanggalJam(validasi.dibuatPada)}` : ""}.
+          </Notice>
+        ) : null}
+        {validasi && !validasi.valid ? (
+          <Notice tone="danger" title="Paket ditolak, belum ada yang disalin">
+            <ul className="list-disc pl-5">
+              {validasi.masalah.map((masalah) => (
+                <li key={masalah}>{masalah}</li>
+              ))}
+            </ul>
+          </Notice>
+        ) : null}
+        {gagal("validasi")}
+
+        {boleh.pulihkan ? (
+          <div className="flex flex-col gap-3 border-t pt-5">
+            <Field
+              label="Direktori baru"
+              hint="Harus belum ada atau kosong, di luar workspace aktif, dan folder induknya sudah ada."
+              error={galatDirektori ?? undefined}
+            >
+              {(control) => (
+                <Input
+                  {...control}
+                  ref={direktoriRef}
+                  value={direktori}
+                  readOnly={terkunci}
+                  onChange={(event) => {
+                    setDirektori(event.target.value)
+                    setGalatDirektori(null)
                   }}
-                >
-                  {catatan.isi}
-                </Notice>
-              ) : null}
-              <form noValidate onSubmit={validasi} className="flex flex-col gap-4">
-                <fieldset
-                  ref={daftarPaketRef}
-                  aria-describedby={galatPilih ? galatPilihId : undefined}
-                  className="flex min-w-0 flex-col gap-2"
-                >
-                  <legend className="sr-only">Paket backup yang ditemukan</legend>
-                  {daftarKandidat.map((item) => (
-                    <OpsiKandidat
-                      key={item.id}
-                      item={item}
-                      terpilih={k.paketId === item.id}
-                      galat={galatPilih !== null}
-                      onPilih={() => {
-                        setGalatPilih(null)
-                        setK(pilihPaket(k, item.id, sumberKandidat(item)))
-                      }}
-                    />
-                  ))}
-                  {galatPilih ? (
-                    <p
-                      id={galatPilihId}
-                      className="flex items-center gap-1.5 text-small text-destructive"
-                    >
-                      <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
-                      {galatPilih}
-                    </p>
-                  ) : null}
-                </fieldset>
-                <div>
-                  <Button type="submit">
-                    <ArchiveRestore aria-hidden="true" />
-                    Validasi paket
-                  </Button>
-                </div>
-              </form>
-            </>
-          ) : null}
-
-          {k.langkah === "validasi" && kandidat ? (
-            <>
-              <div className="flex flex-col gap-0.5">
-                <h3
-                  ref={judulRef}
-                  tabIndex={-1}
-                  className="w-fit rounded-sm text-body font-semibold text-foreground"
-                >
-                  Hasil validasi paket
-                </h3>
-                <p className="text-small text-muted-foreground">
-                  {kandidat.judul} · {kandidat.sumber}
-                </p>
-              </div>
-              <DaftarPemeriksaan label="Hasil validasi">
-                {kelompokValidasi.map((kelompok) => {
-                  const masalah = k.masalah.filter((item) =>
-                    kelompok.kode.includes(item.kode),
-                  )
-                  const dilewati =
-                    kelompok.label !== "Versi paket" &&
-                    k.masalah.some((item) => item.kode === "versi-paket")
-                  return (
-                    <BarisPemeriksaan
-                      key={kelompok.label}
-                      label={kelompok.label}
-                      hasil={dilewati ? "dilewati" : masalah.length > 0 ? "gagal" : "lulus"}
-                    >
-                      {dilewati ? (
-                        "Manifest tidak bisa dibaca, jadi pemeriksaan ini dilewati."
-                      ) : masalah.length > 0 ? (
-                        <ul className="flex flex-col gap-1 text-foreground">
-                          {masalah.map((item, index) => (
-                            <li key={`${item.kode}-${item.path ?? index}`}>{item.pesan}</li>
-                          ))}
-                        </ul>
-                      ) : (
-                        rincianLulus(kelompok.label, kandidat)
-                      )}
-                    </BarisPemeriksaan>
-                  )
-                })}
-              </DaftarPemeriksaan>
-              {ditolak ? (
-                <Notice tone="danger" title="Paket ditolak: tidak lolos validasi">
-                  Tidak ada yang dipulihkan. Workspace aktif tetap dipakai dan tidak
-                  diubah. Pilih paket lain untuk melanjutkan.
-                </Notice>
-              ) : (
-                <Notice tone="success" title="Paket lolos validasi">
-                  Versi, checksum, dan kelengkapan berkas sudah diperiksa. Belum ada
-                  yang dipulihkan.
-                </Notice>
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="font-mono"
+                />
               )}
-              <div className="flex flex-wrap items-center gap-2">
-                {ditolak ? (
-                  <Button type="button" onClick={() => mulaiLagi(null)}>
-                    <ArrowLeft aria-hidden="true" />
-                    Pilih paket lain
-                  </Button>
-                ) : (
-                  <>
-                    <Button type="button" variant="outline" onClick={() => mulaiLagi(null)}>
-                      <ArrowLeft aria-hidden="true" />
-                      Pilih paket lain
-                    </Button>
-                    <Button type="button" onClick={keDirektori}>
-                      Lanjut: pilih direktori baru
-                      <ArrowRight aria-hidden="true" />
-                    </Button>
-                  </>
-                )}
-              </div>
-            </>
-          ) : null}
+            </Field>
+            <div>
+              <Tombol
+                type="button"
+                onClick={pulihkan}
+                memuat={sibuk === "pulihkan"}
+                terkunci={terkunci}
+                ikon={<ArchiveRestore aria-hidden="true" />}
+                teks="Pulihkan ke direktori baru"
+                teksSibuk="Memulihkan…"
+              />
+            </div>
+          </div>
+        ) : null}
+        {gagal("pulihkan")}
 
-          {k.langkah === "direktori" && kandidat ? (
-            <>
-              <div className="flex flex-col gap-0.5">
-                <h3
-                  ref={judulRef}
-                  tabIndex={-1}
-                  className="w-fit rounded-sm text-body font-semibold text-foreground"
-                >
-                  Pulihkan ke direktori baru
-                </h3>
-                <p className="text-small text-muted-foreground">
-                  {kandidat.judul} akan dipulihkan sebagai workspace terpisah.
-                </p>
-              </div>
-              <form
-                noValidate
-                onSubmit={pulihkanKeDirektori}
-                className="flex flex-col gap-4"
-              >
-                <Field
-                  label="Direktori tujuan"
-                  hint={`Path absolut yang belum dipakai dan di luar workspace aktif (${k.workspaceAktif}), folder tujuan backup, dan hasil pemulihan sebelumnya. Pemulihan hanya menulis ke direktori ini.`}
-                  error={galatDirektori ?? undefined}
-                >
-                  {(control) => (
-                    <Input
-                      {...control}
-                      ref={direktoriRef}
-                      value={direktori}
-                      autoComplete="off"
-                      spellCheck={false}
-                      className="font-mono"
-                      onChange={(event) => {
-                        setDirektori(event.target.value)
-                        setGalatDirektori(null)
-                      }}
-                      onBlur={() =>
-                        setGalatDirektori(
-                          validasiDirektori(direktori, k.workspaceAktif, k.terpakai),
-                        )
-                      }
-                    />
-                  )}
-                </Field>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button type="button" variant="outline" onClick={() => mulaiLagi(null)}>
-                    <ArrowLeft aria-hidden="true" />
-                    Pilih paket lain
-                  </Button>
-                  <Button type="submit">
-                    <ArchiveRestore aria-hidden="true" />
-                    Pulihkan ke direktori ini
-                  </Button>
-                </div>
-              </form>
-            </>
-          ) : null}
-
-          {k.langkah === "verifikasi" && k.direktoriBaru ? (
-            <>
-              <div className="flex flex-col gap-0.5">
-                <h3
-                  ref={judulRef}
-                  tabIndex={-1}
-                  className="w-fit rounded-sm text-body font-semibold text-foreground"
-                >
-                  Verifikasi hasil pemulihan
-                </h3>
-                <p className="text-small text-muted-foreground">
-                  Dipulihkan ke{" "}
-                  <span className="font-mono break-all text-foreground">
-                    {k.direktoriBaru}
-                  </span>
-                  . Workspace aktif belum berubah.
-                </p>
-              </div>
-              <DaftarPemeriksaan label="Hasil verifikasi pemulihan">
-                {k.cek.map((cek) => (
-                  <BarisPemeriksaan
-                    key={cek.id}
-                    label={cek.label}
-                    hasil={cek.lulus ? "lulus" : "gagal"}
-                  >
-                    {cek.rincian}
-                  </BarisPemeriksaan>
-                ))}
-              </DaftarPemeriksaan>
-              {verifikasiOk ? (
-                <Notice tone="success" title="Pemulihan terverifikasi">
-                  Keempat pemeriksaan lulus. Anda boleh beralih ke workspace ini, atau
-                  tetap di workspace aktif.
-                </Notice>
-              ) : (
-                <Notice tone="danger" title="Verifikasi gagal: jangan beralih">
-                  Ada pemeriksaan yang tidak lulus. Workspace aktif tetap dipakai.
-                </Notice>
+        {hasil ? (
+          <div className="flex flex-col gap-4 border-t pt-5">
+            <Notice
+              ref={hasilRef}
+              tabIndex={-1}
+              tone="success"
+              title="Restore selesai dan diverifikasi"
+            >
+              Database hasil restore lulus pemeriksaan integritas.
+              {aktif ? null : (
+                <>
+                  {" "}
+                  Direktori ini juga bisa dibuka langsung dengan{" "}
+                  <code className="font-mono break-all">
+                    ./mulai.sh --workspace {kutip(hasil.direktori)}
+                  </code>
+                  .
+                </>
               )}
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
+            </Notice>
+            <DetailList columns={2}>
+              <DetailItem label="Direktori hasil restore" className="col-span-2">
+                <span className="font-mono text-small break-all">{hasil.direktori}</span>
+              </DetailItem>
+              <DetailItem label="Action dipulihkan">
+                <span className="tabular-nums">{formatAngka(hasil.verifikasi.actions)}</span>
+              </DetailItem>
+              <DetailItem label="Integritas database">{hasil.verifikasi.integritas}</DetailItem>
+            </DetailList>
+            {aktif ? null : (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <Tombol
+                  ref={aktifkanRef}
                   type="button"
-                  variant="outline"
-                  onClick={() =>
-                    mulaiLagi({
-                      tone: "info",
-                      title: "Workspace aktif tidak diubah",
-                      isi: `Hasil pemulihan tetap ada di ${k.direktoriBaru}. ${k.workspaceAktif} masih dipakai.`,
-                    })
-                  }
-                >
-                  Tetap di workspace aktif
-                </Button>
-                {verifikasiOk ? (
-                  <Button type="button" onClick={() => setK(lanjutKeBeralih(k))}>
-                    Lanjut: pilih peralihan
-                    <ArrowRight aria-hidden="true" />
-                  </Button>
-                ) : null}
-              </div>
-            </>
-          ) : null}
-
-          {k.langkah === "beralih" && k.direktoriBaru ? (
-            <>
-              <div className="flex flex-col gap-0.5">
-                <h3
-                  ref={judulRef}
-                  tabIndex={-1}
-                  className="w-fit rounded-sm text-body font-semibold text-foreground"
-                >
-                  Beralih workspace
-                </h3>
-                <p className="text-small text-muted-foreground">
-                  Pemulihan lulus verifikasi. Beralih atau tidak adalah pilihan Anda.
-                </p>
-              </div>
-              <DetailList columns={1}>
-                <DetailItem label="Workspace aktif sekarang">
-                  <span className="font-mono text-small break-all">{k.workspaceAktif}</span>
-                </DetailItem>
-                <DetailItem label="Workspace hasil pemulihan">
-                  <span className="font-mono text-small break-all">{k.direktoriBaru}</span>
-                </DetailItem>
-              </DetailList>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() =>
-                    mulaiLagi({
-                      tone: "info",
-                      title: "Workspace aktif tidak diubah",
-                      isi: `Hasil pemulihan tetap ada di ${k.direktoriBaru}. ${k.workspaceAktif} masih dipakai.`,
-                    })
-                  }
-                >
-                  Tetap di workspace aktif
-                </Button>
-                <Button
-                  type="button"
-                  onClick={(event) => {
-                    pembukaRef.current = event.currentTarget
-                    setPeralihan({ dari: k.workspaceAktif, ke: k.direktoriBaru! })
-                    setDialogTerbuka(true)
-                  }}
-                >
-                  Beralih ke workspace ini…
-                </Button>
-              </div>
-            </>
-          ) : null}
-
-          {k.langkah === "selesai" ? (
-            <>
-              <h3
-                ref={judulRef}
-                tabIndex={-1}
-                className="w-fit rounded-sm text-body font-semibold text-foreground"
-              >
-                Workspace aktif sudah beralih
-              </h3>
-              <Notice
-                tone="success"
-                title="Sekarang memakai workspace hasil pemulihan"
-                action={
-                  <Button asChild variant="outline" size="sm">
-                    <a href="/pengaturan/integrasi">Buka Integrasi</a>
-                  </Button>
-                }
-              >
-                Workspace aktif: <span className="font-mono break-all">{k.workspaceAktif}</span>.
-                Workspace sebelumnya tidak dihapus. Jika ini laptop baru, hubungkan
-                kembali Jira dan Pumble karena kredensial ada di Keychain tiap perangkat.
-              </Notice>
-              <div>
-                <Button
-                  type="button"
-                  variant="outline"
                   onClick={() => {
-                    setCatatan(null)
-                    setK(mulaiRestoreBaru(k))
+                    if (!sibukRef.current) setKonfirmasi(true)
                   }}
-                >
-                  <ArchiveRestore aria-hidden="true" />
-                  Pulihkan paket lain
-                </Button>
+                  terkunci={terkunci}
+                  ikon={<ArchiveRestore aria-hidden="true" />}
+                  teks="Aktifkan workspace ini"
+                />
+                <p className="max-w-prose text-small text-muted-foreground">
+                  Memilih direktori ini sebagai workspace pada start berikutnya. Workspace
+                  yang sedang berjalan tidak diubah dan tidak dihapus.
+                </p>
               </div>
-            </>
-          ) : null}
-        </div>
+            )}
+            {gagal("aktifkan")}
+            <Dialog
+              open={konfirmasi}
+              onOpenChange={(buka) => {
+                if (!sibukRef.current) setKonfirmasi(buka)
+              }}
+            >
+              <DialogContent
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault()
+                  ;(fokusRestartRef.current ? restartRef : aktifkanRef).current?.focus()
+                  fokusRestartRef.current = false
+                }}
+              >
+                <DialogHeader className="pr-6">
+                  <DialogTitle>Aktifkan workspace hasil restore?</DialogTitle>
+                  <DialogDescription className="wrap-break-word">
+                    <span className="font-mono text-foreground">{hasil.direktori}</span> dipakai
+                    sebagai workspace pada start berikutnya, yaitu setelah server dihentikan lalu
+                    dijalankan lagi tanpa <code className="font-mono">--workspace</code> atau{" "}
+                    <code className="font-mono">KOLARIS_WORKSPACE</code>. Workspace yang sedang
+                    berjalan tidak diubah dan tidak dihapus.
+                  </DialogDescription>
+                </DialogHeader>
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    autoFocus
+                    aria-disabled={terkunci || undefined}
+                    onClick={() => {
+                      if (!sibukRef.current) setKonfirmasi(false)
+                    }}
+                  >
+                    Batal
+                  </Button>
+                  <Tombol
+                    type="button"
+                    onClick={() => void aktifkan()}
+                    memuat={sibuk === "aktifkan"}
+                    terkunci={terkunci}
+                    ikon={<ArchiveRestore aria-hidden="true" />}
+                    teks="Aktifkan workspace"
+                    teksSibuk="Mengaktifkan…"
+                  />
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          </div>
+        ) : null}
+        <p role="status" className="sr-only">
+          {sibuk ? "Permintaan restore berjalan." : ""}
+        </p>
       </div>
-
-      <Dialog open={dialogTerbuka} onOpenChange={setDialogTerbuka}>
-        <DialogContent
-          onCloseAutoFocus={(event) => {
-            event.preventDefault()
-            const pembuka = pembukaRef.current
-            if (pembuka?.isConnected) pembuka.focus()
-            else judulRef.current?.focus()
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Beralih ke workspace hasil pemulihan?</DialogTitle>
-            <DialogDescription>
-              kolaris-ops akan memakai direktori hasil pemulihan sebagai workspace
-              aktif. Workspace sebelumnya tidak dihapus dan bisa dipakai lagi.
-            </DialogDescription>
-          </DialogHeader>
-          <DetailList columns={1}>
-            <DetailItem label="Dari">
-              <span className="font-mono text-small break-all">{peralihan?.dari}</span>
-            </DetailItem>
-            <DetailItem label="Ke">
-              <span className="font-mono text-small break-all">{peralihan?.ke}</span>
-            </DetailItem>
-          </DetailList>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button variant="outline">Batal</Button>
-            </DialogClose>
-            <Button onClick={konfirmasiBeralih}>Beralih workspace</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </SectionCard>
   )
 }

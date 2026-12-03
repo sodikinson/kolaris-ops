@@ -124,7 +124,9 @@ export default function Sidebar({ currentPath }: SidebarProps) {
         <div className="min-w-0">
           <p className="text-caption font-semibold text-foreground">Mode contoh</p>
           <p className="text-caption font-normal text-muted-foreground">
-            Data sintetis, belum terhubung ke server lokal
+            Action, backup dan restore, serta angka action dan status backup di
+            Ringkasan tersimpan di workspace lokal. Kartu lain di Ringkasan dan
+            halaman lain masih data sintetis.
           </p>
         </div>
       </div>

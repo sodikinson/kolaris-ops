@@ -19,16 +19,18 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import type { ActionItem, SumberJenis } from "@/fixtures/actions"
-import { actorNames, people } from "@/fixtures/people"
-import { projects } from "@/fixtures/projects"
 import {
   URUTAN_FIELD,
   adaGalat,
   sumberJenisLabel,
   validasiDraft,
+  type ActionItem,
   type DraftAction,
   type FieldDraft,
+  type GagalAksi,
+  type Orang,
+  type Proyek,
+  type SumberJenis,
 } from "@/lib/actions"
 import { actionStatusMeta, type ActionStatus } from "@/lib/status"
 
@@ -55,6 +57,8 @@ const ubahDraft = (
 export function FormAction({
   awal,
   item,
+  orang,
+  proyek,
   hariIni,
   konfirmasiBuang,
   onDirtyChange,
@@ -65,10 +69,12 @@ export function FormAction({
 }: {
   awal: DraftAction
   item: ActionItem | null
+  orang: readonly Orang[]
+  proyek: readonly Proyek[]
   hariIni: string
   konfirmasiBuang: boolean
   onDirtyChange: (kotor: boolean) => void
-  onSimpan: (draft: DraftAction) => string | null
+  onSimpan: (draft: DraftAction) => Promise<GagalAksi | null>
   onBatal: () => void
   onLanjutEdit: () => void
   onBuang: () => void
@@ -76,7 +82,12 @@ export function FormAction({
   const uid = React.useId()
   const [draft, setDraft] = React.useState(awal)
   const [dicoba, setDicoba] = React.useState(false)
-  const [pesanGagal, setPesanGagal] = React.useState<string | null>(null)
+  const [gagal, setGagal] = React.useState<{
+    hasil: GagalAksi
+    draft: DraftAction
+  } | null>(null)
+  const [mengirim, setMengirim] = React.useState(false)
+  const mengirimRef = React.useRef(false)
   const nextManual = React.useRef(item !== null)
   const idField = React.useRef<Partial<Record<FieldDraft, string>>>({})
   const idSumber = React.useRef<Record<number, string>>({})
@@ -88,10 +99,25 @@ export function FormAction({
   const validasi = validasiDraft(draft, {
     today: hariIni,
     statusAwal: item?.status,
+    pilihan: { orang, proyek },
   })
   const jumlahGalat =
     Object.keys(validasi.galat).length +
     Object.keys(validasi.galatSumber).length
+  const galatServer = (field: FieldDraft) =>
+    gagal && gagal.draft[field] === draft[field]
+      ? gagal.hasil.galat?.[field]
+      : undefined
+  const galatServerSumber = (indeks: number) => {
+    const lama = gagal?.draft.daftarSumber[indeks]
+    const baru = draft.daftarSumber[indeks]
+    return lama &&
+      baru &&
+      lama.jenis === baru.jenis &&
+      lama.label === baru.label
+      ? gagal?.hasil.galatSumber?.[indeks]
+      : undefined
+  }
   const kotor = JSON.stringify(draft) !== JSON.stringify(awal)
 
   React.useEffect(() => onDirtyChange(kotor), [kotor, onDirtyChange])
@@ -105,15 +131,18 @@ export function FormAction({
   }, [draft.daftarSumber.length])
 
   const galat = (field: FieldDraft) =>
-    dicoba ? validasi.galat[field] : undefined
+    dicoba ? (validasi.galat[field] ?? galatServer(field)) : undefined
   const galatSumber = (indeks: number) =>
-    dicoba ? validasi.galatSumber[indeks] : undefined
+    dicoba
+      ? (validasi.galatSumber[indeks] ?? galatServerSumber(indeks))
+      : undefined
   const catatId = (field: FieldDraft, id: string) => {
     idField.current[field] = id
   }
 
-  const kirim = (event: React.SubmitEvent) => {
+  const kirim = async (event: React.SubmitEvent) => {
     event.preventDefault()
+    if (mengirimRef.current) return
     setDicoba(true)
     if (adaGalat(validasi)) {
       const field = URUTAN_FIELD.find((nama) => validasi.galat[nama])
@@ -122,7 +151,14 @@ export function FormAction({
       document.getElementById(id ?? "")?.focus()
       return
     }
-    setPesanGagal(onSimpan(draft))
+    mengirimRef.current = true
+    setMengirim(true)
+    const hasil = await onSimpan(draft)
+    mengirimRef.current = false
+    setMengirim(false)
+    setGagal(hasil ? { hasil, draft } : null)
+    const field = URUTAN_FIELD.find((nama) => hasil?.galat?.[nama])
+    if (field) document.getElementById(idField.current[field] ?? "")?.focus()
   }
 
   const lanjut = () => {
@@ -175,9 +211,9 @@ export function FormAction({
             Perbaiki {jumlahGalat} isian yang ditandai.
           </Notice>
         ) : null}
-        {pesanGagal ? (
+        {gagal ? (
           <Notice tone="danger" title="Action belum disimpan">
-            {pesanGagal}
+            {gagal.hasil.pesan}
           </Notice>
         ) : null}
 
@@ -215,9 +251,9 @@ export function FormAction({
                     <SelectValue placeholder="Pilih proyek" />
                   </SelectTrigger>
                   <SelectContent>
-                    {projects.map((project) => (
-                      <SelectItem key={project.id} value={project.id}>
-                        {project.nama}
+                    {proyek.map((entri) => (
+                      <SelectItem key={entri.id} value={entri.id}>
+                        {entri.nama}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -248,9 +284,9 @@ export function FormAction({
                     <SelectValue placeholder="Pilih satu PIC" />
                   </SelectTrigger>
                   <SelectContent>
-                    {people.map((person) => (
-                      <SelectItem key={person.id} value={person.id}>
-                        {person.nama}
+                    {orang.map((entri) => (
+                      <SelectItem key={entri.id} value={entri.id}>
+                        {entri.nama}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -278,10 +314,10 @@ export function FormAction({
                     <SelectValue placeholder="Pilih pihak berikutnya" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="ari">{actorNames.ari}</SelectItem>
-                    {people.map((person) => (
-                      <SelectItem key={person.id} value={person.id}>
-                        {person.nama}
+                    <SelectItem value="ari">Ari</SelectItem>
+                    {orang.map((entri) => (
+                      <SelectItem key={entri.id} value={entri.id}>
+                        {entri.nama}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -538,8 +574,12 @@ export function FormAction({
           <Button type="button" variant="outline" onClick={onBatal}>
             Batal
           </Button>
-          <Button type="submit">
-            {item ? "Simpan perubahan" : "Simpan action"}
+          <Button type="submit" aria-busy={mengirim}>
+            {mengirim
+              ? "Menyimpan…"
+              : item
+                ? "Simpan perubahan"
+                : "Simpan action"}
           </Button>
         </DialogFooter>
       )}
