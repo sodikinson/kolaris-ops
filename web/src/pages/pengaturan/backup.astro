@@ -1,0 +1,26 @@
+---
+import BackupHalaman from "@/components/backup/BackupHalaman"
+import SubNav from "@/components/shell/SubNav"
+import { SEKARANG } from "@/fixtures/clock"
+import AppLayout from "@/layouts/AppLayout.astro"
+import { formatHariTanggal } from "@/lib/format"
+import { pengaturanNav } from "@/lib/nav"
+
+const currentPath = Astro.url.pathname
+const subtitle = `${formatHariTanggal(SEKARANG)} · backup dan restore salinan workspace ke penyimpanan eksternal`
+---
+
+<AppLayout
+  title="Pengaturan"
+  subtitle={subtitle}
+  currentPath={currentPath}
+>
+  <div class="flex flex-col gap-grid">
+    <SubNav
+      items={pengaturanNav}
+      currentPath={currentPath}
+      ariaLabel="Bagian Pengaturan"
+    />
+    <BackupHalaman client:load />
+  </div>
+</AppLayout>

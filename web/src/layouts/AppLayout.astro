@@ -1,0 +1,55 @@
+---
+import "@/styles/global.css"
+import Sidebar from "@/components/shell/Sidebar"
+import Topbar from "@/components/shell/Topbar"
+
+interface Props {
+  title: string
+  subtitle?: string
+  currentPath?: string
+}
+
+const { title, subtitle, currentPath = Astro.url.pathname } = Astro.props
+const hasActions = Astro.slots.has("actions")
+---
+
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>{title} · kolaris-ops</title>
+  </head>
+  <body>
+    <a
+      href="#konten"
+      class="fixed top-3 left-3 z-50 flex h-13 w-52 -translate-y-[200%] items-center justify-center rounded-md bg-primary px-4 text-small font-semibold text-primary-foreground shadow-pop transition-transform focus:translate-y-0"
+    >
+      Lewati ke konten
+    </a>
+    <div class="flex min-h-screen">
+      <Sidebar currentPath={currentPath} />
+      <div class="flex min-w-0 flex-1 flex-col">
+        {
+          hasActions ? (
+            <Topbar title={title} subtitle={subtitle}>
+              <Fragment slot="actions">
+                <slot name="actions" />
+              </Fragment>
+            </Topbar>
+          ) : (
+            <Topbar title={title} subtitle={subtitle} />
+          )
+        }
+        <main
+          id="konten"
+          tabindex="-1"
+          class="flex-1 px-page pb-page focus-visible:outline-none!"
+        >
+          <slot />
+        </main>
+      </div>
+    </div>
+  </body>
+</html>

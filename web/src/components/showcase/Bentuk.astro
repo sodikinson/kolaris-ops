@@ -1,0 +1,94 @@
+---
+import { SectionCard } from "@/components/data"
+import { Button } from "@/components/ui/button"
+import Section from "./Section.astro"
+
+const radius = [
+  { kelas: "rounded-sm", px: "6px", pakai: "Chip kecil, item menu" },
+  { kelas: "rounded-md", px: "8px", pakai: "Tombol, input, tab, popover, menu" },
+  { kelas: "rounded-lg", px: "10px", pakai: "Panel dalam, tooltip grafik" },
+  { kelas: "rounded-xl", px: "12px", pakai: "Kartu, dialog" },
+  { kelas: "rounded-2xl", px: "16px", pakai: "Cadangan, belum dipakai" },
+  { kelas: "rounded-full", px: "penuh", pakai: "Badge, titik, avatar, progres" },
+]
+
+const spasi = [
+  { kelas: "w-page", nama: "p-page", px: "24px", pakai: "Padding area utama" },
+  { kelas: "w-card", nama: "p-card", px: "20px", pakai: "Padding kartu" },
+  { kelas: "w-grid", nama: "gap-grid", px: "16px", pakai: "Jarak antar kartu" },
+  { kelas: "w-sidebar", nama: "w-sidebar", px: "232px", pakai: "Lebar sidebar tetap" },
+]
+---
+
+<Section
+  id="bentuk"
+  title="Bentuk & bayangan"
+  description="Datar dan tenang: bayangan kartu nyaris tidak terlihat, bayangan pop hanya untuk lapisan yang melayang di atas halaman."
+>
+  <div class="grid grid-cols-1 gap-grid xl:grid-cols-2">
+    <SectionCard headingLevel={3} title="Radius" description="Satu variabel --radius (12px) dengan skala turunan." index={0}>
+      <ul class="grid grid-cols-3 gap-x-grid gap-y-5">
+        {
+          radius.map((item) => (
+            <li class="flex flex-col gap-2">
+              <span class={`h-14 border bg-muted ${item.kelas}`}></span>
+              <div>
+                <p class="font-mono text-caption text-foreground">{item.kelas}</p>
+                <p class="text-caption text-muted-foreground">{item.px} · {item.pakai}</p>
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+    </SectionCard>
+
+    <SectionCard headingLevel={3} title="Bayangan" description="Dua tingkat untuk kartu dan lapisan melayang; kontrol, tab aktif, dan item nav aktif memakai bayangan kecil." index={1}>
+      <div class="grid grid-cols-2 gap-grid rounded-lg bg-background p-5">
+        <div class="flex h-24 flex-col justify-between rounded-xl bg-card p-4 shadow-card">
+          <p class="font-mono text-caption text-foreground">shadow-card</p>
+          <p class="text-caption text-muted-foreground">Kartu, panel</p>
+        </div>
+        <div class="flex h-24 flex-col justify-between rounded-xl bg-card p-4 shadow-pop">
+          <p class="font-mono text-caption text-foreground">shadow-pop</p>
+          <p class="text-caption text-muted-foreground">Dialog, menu, tooltip grafik</p>
+        </div>
+      </div>
+    </SectionCard>
+  </div>
+
+  <div class="grid grid-cols-1 gap-grid xl:grid-cols-2">
+    <SectionCard headingLevel={3} title="Spasi tata letak" description="Empat nilai bernama; bar di bawah memakai utilitasnya langsung." index={2}>
+      <ul class="flex flex-col gap-4">
+        {
+          spasi.map((item) => (
+            <li class="flex flex-col gap-1.5">
+              <div class="flex items-baseline justify-between gap-3">
+                <code class="font-mono text-caption text-foreground">{item.nama}</code>
+                <span class="text-caption text-muted-foreground tabular-nums">
+                  {item.px} · {item.pakai}
+                </span>
+              </div>
+              <span class={`block h-2.5 rounded-full bg-brand ${item.kelas}`}></span>
+            </li>
+          ))
+        }
+      </ul>
+    </SectionCard>
+
+    <SectionCard headingLevel={3} title="Fokus dan gerak" description="Berlaku untuk setiap elemen interaktif." index={3}>
+      <div class="flex flex-col gap-4">
+        <div class="flex flex-wrap items-center gap-3">
+          <Button variant="outline">Tab ke tombol ini</Button>
+          <a href="#bentuk" class="rounded-md text-small font-medium text-primary underline-offset-4 hover:underline">
+            Atau tautan ini
+          </a>
+        </div>
+        <ul class="flex flex-col gap-2 text-small text-muted-foreground">
+          <li>Cincin fokus 2px berwarna <code class="font-mono text-caption text-foreground">--ring</code> dengan offset 2px, rasio kontras minimal 3:1.</li>
+          <li>Transisi hover 150ms. Kartu masuk dengan fade dan geser 8px berurutan (kelas <code class="font-mono text-caption text-foreground">reveal</code>), tanpa JavaScript.</li>
+          <li>Preferensi sistem <em>kurangi gerakan</em> mematikan semua animasi dan transisi.</li>
+        </ul>
+      </div>
+    </SectionCard>
+  </div>
+</Section>

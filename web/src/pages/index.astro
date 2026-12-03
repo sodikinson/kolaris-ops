@@ -1,0 +1,43 @@
+---
+import ActionSelesaiCard from "@/components/dashboard/ActionSelesaiCard"
+import AgendaCard from "@/components/dashboard/AgendaCard"
+import KeputusanCard from "@/components/dashboard/KeputusanCard"
+import KomitmenTrendCard from "@/components/dashboard/KomitmenTrendCard"
+import KpiRow from "@/components/dashboard/KpiRow"
+import PerhatianCard from "@/components/dashboard/PerhatianCard"
+import ProgresProyekCard from "@/components/dashboard/ProgresProyekCard"
+import SinkronCard from "@/components/dashboard/SinkronCard"
+import TindakLanjutCard from "@/components/dashboard/TindakLanjutCard"
+import { SEKARANG } from "@/fixtures"
+import AppLayout from "@/layouts/AppLayout.astro"
+import { formatHariTanggal, formatJam } from "@/lib/format"
+
+const subtitle = `${formatHariTanggal(SEKARANG)} · pembaruan terakhir ${formatJam(SEKARANG)}`
+
+const sejajarBaris =
+  "wide:row-span-3 wide:grid wide:grid-cols-[minmax(0,1fr)] wide:grid-rows-subgrid"
+---
+
+<AppLayout title="Ringkasan" subtitle={subtitle}>
+  <div class="flex flex-col gap-grid">
+    <KpiRow />
+
+    <div class="grid grid-cols-1 gap-grid xl:grid-cols-2">
+      <KeputusanCard index={5} />
+      <TindakLanjutCard index={6} />
+    </div>
+
+    <AgendaCard index={7} />
+
+    <div class="grid grid-cols-1 gap-grid wide:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] wide:gap-y-0">
+      <KomitmenTrendCard className={sejajarBaris} index={8} client:visible />
+      <ActionSelesaiCard className={sejajarBaris} index={8} client:visible />
+    </div>
+
+    <div class="grid grid-cols-1 gap-grid wide:grid-cols-3 wide:gap-y-0">
+      <PerhatianCard className={sejajarBaris} index={8} />
+      <ProgresProyekCard className={sejajarBaris} index={8} />
+      <SinkronCard className={sejajarBaris} index={8} />
+    </div>
+  </div>
+</AppLayout>

@@ -1,0 +1,13 @@
+---
+import KalenderPage from "@/components/kalender/KalenderPage"
+import { HARI_INI } from "@/fixtures/clock"
+import AppLayout from "@/layouts/AppLayout.astro"
+import { formatHariTanggal } from "@/lib/format"
+import { tanggalDariKunci } from "@/lib/tanggal"
+
+const subtitle = `${formatHariTanggal(tanggalDariKunci(HARI_INI))} · jadwal rapat dan pengingat, jam WIB`
+---
+
+<AppLayout title="Kalender" subtitle={subtitle}>
+  <KalenderPage client:load />
+</AppLayout>

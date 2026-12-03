@@ -1,0 +1,26 @@
+---
+import PengaturanIkhtisar from "@/components/pengaturan/PengaturanIkhtisar"
+import SubNav from "@/components/shell/SubNav"
+import { SEKARANG } from "@/fixtures/clock"
+import AppLayout from "@/layouts/AppLayout.astro"
+import { formatHariTanggal } from "@/lib/format"
+import { pengaturanNav } from "@/lib/nav"
+
+const currentPath = Astro.url.pathname
+const subtitle = `${formatHariTanggal(SEKARANG)} · integrasi sumber data dan backup workspace`
+---
+
+<AppLayout
+  title="Pengaturan"
+  subtitle={subtitle}
+  currentPath={currentPath}
+>
+  <div class="flex flex-col gap-grid">
+    <SubNav
+      items={pengaturanNav}
+      currentPath={currentPath}
+      ariaLabel="Bagian Pengaturan"
+    />
+    <PengaturanIkhtisar />
+  </div>
+</AppLayout>

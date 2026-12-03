@@ -1,0 +1,26 @@
+---
+import DokumenPage from "@/components/dokumen/DokumenPage"
+import { HARI_INI, SEKARANG } from "@/fixtures/clock"
+import {
+  berkasVaultDiDisk,
+  catatanTerindeks,
+  daftarDokumen,
+  waktuIndeksVault,
+} from "@/fixtures/documents"
+import AppLayout from "@/layouts/AppLayout.astro"
+import { formatHariTanggal } from "@/lib/format"
+
+const subtitle = `${formatHariTanggal(SEKARANG)} · arsip dokumen, viewer lokal, dan memori keputusan`
+---
+
+<AppLayout title="Dokumen" subtitle={subtitle}>
+  <DokumenPage
+    client:load
+    awalDokumen={[...daftarDokumen]}
+    awalIndeks={[...catatanTerindeks]}
+    awalDisk={[...berkasVaultDiDisk]}
+    diindeksPada={waktuIndeksVault}
+    sekarang={SEKARANG.toISOString()}
+    hariIni={HARI_INI}
+  />
+</AppLayout>

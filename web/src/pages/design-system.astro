@@ -1,0 +1,235 @@
+---
+import ActionSelesaiCard from "@/components/dashboard/ActionSelesaiCard"
+import KomitmenTrendCard from "@/components/dashboard/KomitmenTrendCard"
+import { SectionCard } from "@/components/data"
+import AlurShowcase from "@/components/showcase/AlurShowcase"
+import Bentuk from "@/components/showcase/Bentuk.astro"
+import CardsShowcase from "@/components/showcase/CardsShowcase"
+import ChartsShowcase from "@/components/showcase/ChartsShowcase"
+import DataStateShowcase from "@/components/showcase/DataStateShowcase"
+import FormShowcase from "@/components/showcase/FormShowcase"
+import NoticeShowcase from "@/components/showcase/NoticeShowcase"
+import Section from "@/components/showcase/Section.astro"
+import StatusShowcase from "@/components/showcase/StatusShowcase"
+import TableShowcase from "@/components/showcase/TableShowcase"
+import Tipografi from "@/components/showcase/Tipografi.astro"
+import Warna from "@/components/showcase/Warna.astro"
+import SubNav from "@/components/shell/SubNav"
+import AppLayout from "@/layouts/AppLayout.astro"
+import { navItems, pengaturanNav } from "@/lib/nav"
+
+const bagian = [
+  { id: "prinsip", label: "Prinsip" },
+  { id: "warna", label: "Warna" },
+  { id: "tipografi", label: "Tipografi" },
+  { id: "bentuk", label: "Bentuk & bayangan" },
+  { id: "status", label: "Status" },
+  { id: "keadaan-data", label: "Keadaan data" },
+  { id: "kartu", label: "Kartu" },
+  { id: "alur", label: "Alur & pilihan" },
+  { id: "form-aksi", label: "Form & aksi" },
+  { id: "tabel", label: "Tabel" },
+  { id: "grafik", label: "Grafik" },
+  { id: "shell", label: "Shell" },
+]
+
+const prinsip = [
+  {
+    judul: "Satu warna merek",
+    isi: "Emerald saja. Gradien biru ke emerald hanya untuk item navigasi aktif dan kilau KPI.",
+  },
+  {
+    judul: "Teks selalu menyertai warna",
+    isi: "Status dan keadaan data memakai label tertulis. Warna memperkuat, tidak pernah menjadi satu-satunya penanda.",
+  },
+  {
+    judul: "Sumber dan waktu di dekat angka",
+    isi: "Setiap angka untuk keputusan diberi sumber dan waktu pembaruan, termasuk saat data parsial atau offline.",
+  },
+  {
+    judul: "Lima keadaan data berbeda",
+    isi: "Kosong, belum disinkronkan, parsial, offline, dan gagal tampil berbeda. Jangan campur satu dengan lainnya.",
+  },
+  {
+    judul: "Keyboard dan lokal",
+    isi: "Semua aksi utama bisa dijangkau keyboard dengan fokus terlihat. Semua aset, termasuk font, dimuat lokal.",
+  },
+]
+
+const shell = [
+  {
+    judul: "Sidebar",
+    butir: [
+      "Lebar tetap 232px, putih, setinggi layar dan tetap di tempat saat halaman digulir.",
+      "Tujuh rute sesuai PRD: Ringkasan, Action Tracker, Kalender, Retrospective, Laporan, Dokumen, Pengaturan.",
+      "Item aktif memakai gradien arus dengan teks putih dan aria-current=page; yang lain berwarna muted dengan hover lembut.",
+      "Tautan Design system di dasar sidebar membuka halaman ini.",
+      "Catatan Mode contoh di dasar sidebar menandai data sintetis; bukan tombol dan hilang saat server lokal terhubung.",
+    ],
+  },
+  {
+    judul: "Topbar dan area utama",
+    butir: [
+      "Satu h1 per halaman berasal dari Topbar; halaman tidak menambah h1 sendiri.",
+      "Slot aksi di kanan untuk tombol halaman, lalu blok pengguna (avatar dan peran).",
+      "Tautan Lewati ke konten muncul saat fokus pertama; area utama berpadding 24px dan digulir di atas kanvas.",
+      "Tanpa tombol tema: mode gelap di luar cakupan, token sudah semantik sehingga bisa ditambahkan kemudian.",
+      "Bagian dengan sub-rute (Pengaturan) memasang SubNav di atas isi halaman, bukan di topbar.",
+    ],
+  },
+]
+---
+
+<style is:global>
+  html {
+    scroll-padding-top: 6rem;
+  }
+</style>
+
+<AppLayout
+  title="Design system"
+  subtitle="Referensi hidup token, komponen, dan pola kolaris-ops. Setiap contoh di bawah adalah komponen sungguhan."
+>
+  <nav
+    aria-label="Bagian halaman"
+    class="sticky top-0 z-20 -mx-page mb-6 border-b bg-background px-page py-2"
+  >
+    <ul class="flex flex-wrap gap-1">
+      {
+        bagian.map((item) => (
+          <li>
+            <a
+              href={`#${item.id}`}
+              class="inline-flex h-8 items-center rounded-md px-3 text-small font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              {item.label}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </nav>
+
+  <div class="flex flex-col gap-12">
+    <Section
+      id="prinsip"
+      title="Prinsip"
+      description="Lima aturan yang dipakai setiap kali ada keputusan desain."
+    >
+      <ol class="grid grid-cols-1 gap-grid xl:grid-cols-5">
+        {
+          prinsip.map((item, index) => (
+            <li class="reveal flex flex-col gap-2 rounded-xl border bg-card p-card shadow-card" style={`--reveal-index:${index}`}>
+              <span class="flex size-7 items-center justify-center rounded-md bg-brand-soft font-mono text-caption font-semibold text-brand-strong">
+                {index + 1}
+              </span>
+              <h3 class="text-card-title text-foreground">{item.judul}</h3>
+              <p class="text-small text-muted-foreground">{item.isi}</p>
+            </li>
+          ))
+        }
+      </ol>
+    </Section>
+
+    <Warna />
+    <Tipografi />
+    <Bentuk />
+
+    <Section
+      id="status"
+      title="Status"
+      description="Peta tetap dari status action ke tone. Dipakai di tabel, dialog, dan kartu."
+    >
+      <StatusShowcase />
+    </Section>
+
+    <Section
+      id="keadaan-data"
+      title="Keadaan data"
+      description="Lima keadaan yang harus dibedakan: Belum ada data, Belum disinkronkan, Data parsial, Offline, dan Gagal."
+    >
+      <DataStateShowcase />
+    </Section>
+
+    <Section
+      id="kartu"
+      title="Kartu"
+      description="Blok penyusun halaman: StatCard, SectionCard, MetricList, ProgressRow, SignalList, dan DetailList."
+    >
+      <CardsShowcase />
+    </Section>
+
+    <Section
+      id="alur"
+      title="Alur & pilihan"
+      description="Stepper, RadioCard, CountTabs, SectionHeading, dan MetricList bertautan. Dipakai bersama oleh lebih dari satu halaman."
+    >
+      <AlurShowcase client:visible />
+    </Section>
+
+    <Section
+      id="form-aksi"
+      title="Form & aksi"
+      description="Tombol, kolom isian, tab, menu, dialog, tooltip, dan alert dari shadcn/ui yang sudah disesuaikan dengan token, ditambah Notice untuk hasil aksi."
+    >
+      <FormShowcase client:load />
+      <NoticeShowcase client:load />
+    </Section>
+
+    <Section
+      id="tabel"
+      title="Tabel"
+      description="DataTable bersama untuk pencarian, filter, urut, dan pagination. Kolom judul paling lebar; klik baris atau tekan Enter untuk membuka detail."
+    >
+      <TableShowcase client:load />
+    </Section>
+
+    <Section
+      id="grafik"
+      title="Grafik"
+      description="TrendArea dan CompareBars di atas primitive chart shadcn (Recharts). Setiap grafik punya tabel tersembunyi untuk pembaca layar."
+    >
+      <div class="grid grid-cols-1 gap-grid wide:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <KomitmenTrendCard headingLevel={3} client:visible />
+        <ActionSelesaiCard headingLevel={3} client:visible />
+      </div>
+      <ChartsShowcase client:visible />
+    </Section>
+
+    <Section
+      id="shell"
+      title="Shell"
+      description="Sidebar dan topbar terlihat langsung di halaman ini."
+    >
+      <div class="grid grid-cols-1 gap-grid xl:grid-cols-2">
+        {
+          shell.map((item) => (
+            <SectionCard headingLevel={3} title={item.judul} divider>
+              <ul class="flex list-disc flex-col gap-2 pl-5 text-small text-muted-foreground marker:text-muted-foreground">
+                {item.butir.map((teks) => <li>{teks}</li>)}
+              </ul>
+            </SectionCard>
+          ))
+        }
+      </div>
+      <SectionCard
+        headingLevel={3}
+        title="SubNav"
+        description="Navigasi berbasis tautan untuk bagian dengan sub-rute. Halaman aktif bertanda garis bawah dan aria-current=page; setiap sub-rute punya URL sendiri."
+        divider
+      >
+        <SubNav
+          items={pengaturanNav}
+          currentPath="/pengaturan/integrasi"
+          ariaLabel="Contoh sub-navigasi Pengaturan"
+        />
+        <p class="mt-3 text-caption text-muted-foreground">
+          Contoh memakai pengaturanNav dengan currentPath disimulasikan ke /pengaturan/integrasi. Kecocokan memakai path persis, sehingga Ikhtisar tidak aktif di sub-rute.
+        </p>
+      </SectionCard>
+      <p class="text-caption text-muted-foreground">
+        Rute: {navItems.map((item) => item.href).join(", ")}.
+      </p>
+    </Section>
+  </div>
+</AppLayout>

@@ -1,0 +1,26 @@
+---
+import IntegrasiPage from "@/components/integrasi/IntegrasiPage"
+import SubNav from "@/components/shell/SubNav"
+import { SEKARANG } from "@/fixtures/clock"
+import AppLayout from "@/layouts/AppLayout.astro"
+import { formatHariTanggal } from "@/lib/format"
+import { pengaturanNav } from "@/lib/nav"
+
+const currentPath = Astro.url.pathname
+const subtitle = `${formatHariTanggal(SEKARANG)} · integrasi Jira dan Pumble, hanya membaca dari sumber`
+---
+
+<AppLayout
+  title="Pengaturan"
+  subtitle={subtitle}
+  currentPath={currentPath}
+>
+  <div class="flex flex-col gap-grid">
+    <SubNav
+      items={pengaturanNav}
+      currentPath={currentPath}
+      ariaLabel="Bagian Pengaturan"
+    />
+    <IntegrasiPage client:load />
+  </div>
+</AppLayout>

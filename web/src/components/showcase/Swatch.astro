@@ -1,0 +1,19 @@
+---
+interface Props {
+  name: string
+  hex?: string
+  label?: string
+  showVar?: boolean
+}
+
+const { name, hex, label, showVar = true } = Astro.props
+---
+
+<div class="flex min-w-0 flex-col gap-2">
+  <span class="h-14 rounded-md border" style={`background:var(--${name})`}></span>
+  <div class="min-w-0">
+    <p class="text-small font-semibold text-foreground">{label ?? name}</p>
+    {showVar && <p class="font-mono text-caption text-muted-foreground wrap-anywhere">--{name}</p>}
+    {hex && <p class="font-mono text-caption text-muted-foreground uppercase">{hex}</p>}
+  </div>
+</div>

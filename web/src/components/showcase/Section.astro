@@ -1,0 +1,25 @@
+---
+interface Props {
+  id: string
+  title: string
+  description?: string
+}
+
+const { id, title, description } = Astro.props
+---
+
+<section
+  id={id}
+  aria-labelledby={`${id}-judul`}
+  class="flex flex-col gap-grid"
+>
+  <header class="flex flex-col gap-0.5">
+    <h2 id={`${id}-judul`} class="text-page-title text-foreground">{title}</h2>
+    {
+      description && (
+        <p class="max-w-3xl text-small text-muted-foreground">{description}</p>
+      )
+    }
+  </header>
+  <slot />
+</section>

@@ -1,0 +1,5 @@
+export { TrendArea } from "./TrendArea"
+export type { TrendAreaProps } from "./TrendArea"
+export { CompareBars } from "./CompareBars"
+export type { CompareBarsProps } from "./CompareBars"
+export type { ChartColor, ChartSeries, ValueFormatter } from "./shared"

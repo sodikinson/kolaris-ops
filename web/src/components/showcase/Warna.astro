@@ -1,0 +1,290 @@
+---
+import { Check, X } from "lucide-react"
+import { SectionCard, ToneBadge } from "@/components/data"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import css from "@/styles/global.css?raw"
+import { formatAngka } from "@/lib/format"
+import { toneLabel } from "@/lib/status"
+import {
+  contrastPairs,
+  contrastRatio,
+  measurePair,
+  parseRootTokens,
+} from "@/lib/tokens"
+import Section from "./Section.astro"
+import Swatch from "./Swatch.astro"
+
+const tokens = parseRootTokens(css)
+const hex = (name: string) => tokens[name] ?? ""
+const rasio = (value: number) => `${formatAngka(Math.round(value * 100) / 100, 2)}:1`
+
+const permukaan = [
+  "background",
+  "card",
+  "popover",
+  "muted",
+  "secondary",
+  "accent",
+  "border",
+  "input",
+]
+const teksAksi = [
+  "foreground",
+  "card-foreground",
+  "popover-foreground",
+  "muted-foreground",
+  "secondary-foreground",
+  "accent-foreground",
+  "primary",
+  "primary-foreground",
+  "destructive",
+  "destructive-foreground",
+  "ring",
+]
+const brand = ["brand", "brand-soft", "brand-strong"]
+const tones = [
+  { nama: "neutral", contoh: "Terbuka" },
+  { nama: "info", contoh: "Berjalan" },
+  { nama: "warning", contoh: "Menunggu" },
+  { nama: "danger", contoh: "Blocked" },
+  { nama: "success", contoh: "Selesai" },
+] as const
+const charts = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5"]
+const sidebar = [
+  "sidebar",
+  "sidebar-foreground",
+  "sidebar-primary",
+  "sidebar-primary-foreground",
+  "sidebar-accent",
+  "sidebar-accent-foreground",
+  "sidebar-border",
+  "sidebar-ring",
+]
+
+const hasil = contrastPairs.map((pair) => measurePair(tokens, pair))
+const lulus = hasil.filter((item) => item.pass).length
+const isianSaja = [
+  "brand",
+  ...charts,
+  ...tones.map((tone) => `tone-${tone.nama}-solid`),
+].map((name) => ({
+  name,
+  hex: hex(name),
+  ratio: contrastRatio(hex(name), hex("card")),
+}))
+const grid = "grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-x-grid gap-y-5"
+---
+
+<Section
+  id="warna"
+  title="Warna"
+  description="Semua warna adalah variabel CSS di global.css dan terhubung ke utilitas Tailwind. Nilai hex dan rasio kontras di bawah dibaca langsung dari file tersebut saat build."
+>
+  <SectionCard headingLevel={3} title="Permukaan dan batas" description="Kanvas abu-abu lembut, kartu putih, panel dalam berwarna muted." index={0}>
+    <div class={grid}>
+      {permukaan.map((name) => <Swatch name={name} hex={hex(name)} />)}
+    </div>
+  </SectionCard>
+
+  <SectionCard headingLevel={3} title="Teks dan aksi" description="Teks sekunder tidak boleh lebih terang dari muted-foreground." index={1}>
+    <div class={grid}>
+      {teksAksi.map((name) => <Swatch name={name} hex={hex(name)} />)}
+    </div>
+  </SectionCard>
+
+  <SectionCard
+    headingLevel={3}
+    title="Brand dan gradien arus"
+    description="Emerald adalah satu-satunya warna merek. brand hanya untuk isian (bar, titik, progres), bukan teks. Gradien arus dipakai hemat: item navigasi aktif dan kilau KPI."
+    index={2}
+  >
+    <div class={grid}>
+      {brand.map((name) => <Swatch name={name} hex={hex(name)} />)}
+      <div class="flex min-w-0 flex-col gap-2 sm:col-span-2">
+        <span class="h-14 rounded-md bg-arus text-small font-semibold text-sidebar-primary-foreground">
+          <span class="flex h-full items-center px-3">Teks putih di atas gradien</span>
+        </span>
+        <div>
+          <p class="text-small font-semibold text-foreground">gradient-arus</p>
+          <p class="font-mono text-caption text-muted-foreground">--gradient-arus</p>
+          <p class="font-mono text-caption text-muted-foreground uppercase">
+            {hex("arus-from")} → {hex("arus-to")}
+          </p>
+        </div>
+      </div>
+    </div>
+  </SectionCard>
+
+  <SectionCard
+    headingLevel={3}
+    title="Keluarga tone"
+    description="Setiap tone punya tiga anggota: fg untuk teks di atas soft, soft untuk latar, solid untuk titik. Tone selalu ditulis bersama label teks."
+    index={3}
+  >
+    <div class="grid grid-cols-1 gap-grid lg:grid-cols-2 xl:grid-cols-3 wide:grid-cols-5">
+      {
+        tones.map((tone) => (
+          <div class="flex flex-col gap-3 rounded-lg border bg-muted p-3">
+            <div class="flex flex-col items-start gap-1.5">
+              <p class="text-small font-semibold text-foreground">{toneLabel[tone.nama]}</p>
+              <ToneBadge tone={tone.nama} dot>
+                {tone.contoh}
+              </ToneBadge>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              {
+                (["fg", "soft", "solid"] as const).map((anggota) => (
+                  <Swatch
+                    name={`tone-${tone.nama}-${anggota}`}
+                    label={anggota}
+                    hex={hex(`tone-${tone.nama}-${anggota}`)}
+                    showVar={false}
+                  />
+                ))
+              }
+            </div>
+            <p class="font-mono text-caption text-muted-foreground wrap-anywhere">
+              --tone-{tone.nama}-*
+            </p>
+          </div>
+        ))
+      }
+    </div>
+  </SectionCard>
+
+  <SectionCard headingLevel={3} title="Palet grafik" description="Lima seri berurutan, ditambah warna garis bantu." index={4}>
+    <div class={grid}>
+      {charts.map((name) => <Swatch name={name} hex={hex(name)} />)}
+      <Swatch name="chart-grid" hex={hex("chart-grid")} label="grid grafik" />
+    </div>
+  </SectionCard>
+
+  <SectionCard headingLevel={3} title="Token sidebar" description="Sidebar putih; item aktif memakai gradien arus dengan teks putih." index={5}>
+    <div class={grid}>
+      {sidebar.map((name) => <Swatch name={name} hex={hex(name)} />)}
+    </div>
+  </SectionCard>
+
+  <SectionCard
+    headingLevel={3}
+    title="Kontras terukur"
+    description={`Teks minimal 4,5:1; cincin fokus dan batas kontrol minimal 3:1. ${lulus} dari ${hasil.length} pasangan lulus. Rasio dihitung dari nilai hex aktual.`}
+    index={6}
+    contentClassName="p-0"
+    divider
+  >
+    <Table className="text-small">
+      <TableHeader>
+        <TableRow className="bg-muted hover:bg-muted">
+          <TableHead className="pl-card text-caption text-muted-foreground">Contoh</TableHead>
+          <TableHead className="text-caption text-muted-foreground">Pasangan</TableHead>
+          <TableHead className="text-caption text-muted-foreground">Jenis</TableHead>
+          <TableHead className="text-right text-caption text-muted-foreground">Rasio</TableHead>
+          <TableHead className="text-right text-caption text-muted-foreground">Minimal</TableHead>
+          <TableHead className="pr-card text-caption text-muted-foreground">Hasil</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {
+          hasil.map((item) => (
+            <TableRow>
+              <TableCell className="pl-card">
+                {
+                  item.kind === "teks" ? (
+                    <span
+                      class="inline-flex h-7 w-14 items-center justify-center rounded-sm border text-small font-semibold"
+                      style={`color:var(--${item.fg});background:var(--${item.bg})`}
+                    >
+                      Aa
+                    </span>
+                  ) : (
+                    <span
+                      class="inline-flex h-7 w-14 items-center justify-center rounded-sm"
+                      style={`background:var(--${item.bg})`}
+                    >
+                      <span
+                        class="h-4 w-10 rounded-sm border"
+                        style={`border-color:var(--${item.fg})`}
+                      />
+                    </span>
+                  )
+                }
+              </TableCell>
+              <TableCell>
+                <code class="font-mono text-caption">{item.fg}</code>
+                <span class="text-muted-foreground"> di </span>
+                <code class="font-mono text-caption">{item.bg}</code>
+              </TableCell>
+              <TableCell className="text-muted-foreground">
+                {item.kind === "teks" ? "Teks" : "Batas UI / fokus"}
+              </TableCell>
+              <TableCell className="text-right font-semibold tabular-nums">{rasio(item.ratio)}</TableCell>
+              <TableCell className="text-right tabular-nums text-muted-foreground">{rasio(item.min)}</TableCell>
+              <TableCell className="pr-card">
+                {
+                  item.pass ? (
+                    <ToneBadge tone="success">
+                      <Check className="size-3" aria-hidden="true" />
+                      Lulus
+                    </ToneBadge>
+                  ) : (
+                    <ToneBadge tone="danger">
+                      <X className="size-3" aria-hidden="true" />
+                      Tidak lulus
+                    </ToneBadge>
+                  )
+                }
+              </TableCell>
+            </TableRow>
+          ))
+        }
+      </TableBody>
+    </Table>
+  </SectionCard>
+
+  <SectionCard
+    headingLevel={3}
+    title="Isian saja: bukan teks"
+    description="Warna ini hanya boleh dipakai sebagai isian grafik, titik, dan progres, tidak sebagai teks atau ikon yang membawa makna. Nilai yang diwakilinya selalu ditulis juga sebagai teks, label sumbu, atau tabel tersembunyi untuk pembaca layar, sehingga informasi tidak bergantung pada warna."
+    index={7}
+    contentClassName="p-0"
+    divider
+  >
+    <Table className="text-small">
+      <TableHeader>
+        <TableRow className="bg-muted hover:bg-muted">
+          <TableHead className="pl-card text-caption text-muted-foreground">Contoh</TableHead>
+          <TableHead className="text-caption text-muted-foreground">Token</TableHead>
+          <TableHead className="text-right text-caption text-muted-foreground">Rasio di atas card</TableHead>
+          <TableHead className="pr-card text-caption text-muted-foreground">Catatan</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {
+          isianSaja.map((item) => (
+            <TableRow>
+              <TableCell className="pl-card">
+                <span class="inline-block h-3 w-14 rounded-full" style={`background:var(--${item.name})`} />
+              </TableCell>
+              <TableCell>
+                <code class="font-mono text-caption">{item.name}</code>
+                <span class="ml-2 font-mono text-caption text-muted-foreground uppercase">{item.hex}</span>
+              </TableCell>
+              <TableCell className="text-right font-semibold tabular-nums">{rasio(item.ratio)}</TableCell>
+              <TableCell className="pr-card">
+                <ToneBadge tone="neutral">Isian saja</ToneBadge>
+              </TableCell>
+            </TableRow>
+          ))
+        }
+      </TableBody>
+    </Table>
+  </SectionCard>
+</Section>

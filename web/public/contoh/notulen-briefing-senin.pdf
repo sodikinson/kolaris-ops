@@ -1,0 +1,133 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Lang (id-ID) >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R 10 0 R 12 0 R] /Count 4 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Title (Notulen Briefing Senin 30 November 2026) /Producer (kolaris-ops contoh) >>
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 1213 >>
+stream
+BT /F1 9 Tf 56 790 Td (Dokumen contoh sintetis, bukan data nyata) Tj ET
+56 780 m 539 780 l S
+BT /F2 20 Tf 56 748 Td (Notulen Briefing Senin) Tj ET
+BT /F1 11 Tf 56 716 Td (Tanggal: Senin, 30 November 2026, 09.00 WIB) Tj ET
+BT /F1 11 Tf 56 698 Td (Pimpin rapat: Ari) Tj ET
+BT /F1 11 Tf 56 680 Td (Peserta: Sekar Wulandari, Bagas Pramudya, Nirmala Kusumo, Taufik Harahap, Laksmi Anindita) Tj ET
+BT /F2 13 Tf 56 654 Td (Agenda) Tj ET
+BT /F1 11 Tf 56 632 Td (1. Status komitmen minggu ini per proyek) Tj ET
+BT /F1 11 Tf 56 614 Td (2. Blocker yang membutuhkan keputusan) Tj ET
+BT /F1 11 Tf 56 596 Td (3. Persiapan weekly Holding hari Jumat) Tj ET
+BT /F2 13 Tf 56 570 Td (Ringkasan) Tj ET
+BT /F1 11 Tf 56 548 Td (Briefing membahas komitmen minggu ini untuk empat proyek. Portal Mitra Atlas) Tj ET
+BT /F1 11 Tf 56 532 Td (berada di jalur, sedangkan Migrasi Gudang Senja masih menunggu keputusan mengenai) Tj ET
+BT /F1 11 Tf 56 516 Td (jadwal cutover. Dasbor Analitik Bentala belum memiliki komitmen minggu ini karena) Tj ET
+BT /F1 11 Tf 56 500 Td (menunggu persetujuan lingkup.) Tj ET
+56 56 m 539 56 l S
+BT /F1 9 Tf 56 40 Td (Notulen Briefing Senin, 30 November 2026) Tj ET
+BT /F1 9 Tf 470 40 Td (Halaman 1 dari 4) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 1375 >>
+stream
+BT /F1 9 Tf 56 790 Td (Dokumen contoh sintetis, bukan data nyata) Tj ET
+56 780 m 539 780 l S
+BT /F2 20 Tf 56 748 Td (Keputusan) Tj ET
+BT /F1 11 Tf 56 716 Td (Setiap keputusan dicatat bersama alasan, PIC, dan sumbernya agar dapat dirujuk) Tj ET
+BT /F1 11 Tf 56 700 Td (kembali pada laporan mingguan.) Tj ET
+BT /F2 13 Tf 56 668 Td (Keputusan 1: skema bagi hasil mitra tahap satu) Tj ET
+BT /F1 11 Tf 56 646 Td (Skema bagi hasil 70/30 disetujui untuk mitra tahap satu. Alasan: skema ini paling) Tj ET
+BT /F1 11 Tf 56 630 Td (sederhana dihitung pada portal dan tidak menambah pekerjaan rekonsiliasi. PIC:) Tj ET
+BT /F1 11 Tf 56 614 Td (Sekar Wulandari. Tenggat: Jumat, 4 Desember 2026.) Tj ET
+BT /F2 13 Tf 56 582 Td (Keputusan 2: jadwal cutover gudang) Tj ET
+BT /F1 11 Tf 56 560 Td (Cutover Migrasi Gudang Senja digeser satu minggu agar uji data selesai lebih dulu.) Tj ET
+BT /F1 11 Tf 56 544 Td (Alasan: dua tabel stok belum cocok dengan sistem lama. PIC: Taufik Harahap.) Tj ET
+BT /F2 13 Tf 56 512 Td (Keputusan 3: uji beban portal) Tj ET
+BT /F1 11 Tf 56 490 Td (Uji beban portal pendaftaran mitra dijalankan sebelum sprint review hari Rabu.) Tj ET
+BT /F1 11 Tf 56 474 Td (Hasilnya menjadi bahan keputusan rilis. PIC: Laksmi Anindita.) Tj ET
+56 56 m 539 56 l S
+BT /F1 9 Tf 56 40 Td (Notulen Briefing Senin, 30 November 2026) Tj ET
+BT /F1 9 Tf 470 40 Td (Halaman 2 dari 4) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 11 0 R >>
+endobj
+11 0 obj
+<< /Length 1027 >>
+stream
+BT /F1 9 Tf 56 790 Td (Dokumen contoh sintetis, bukan data nyata) Tj ET
+56 780 m 539 780 l S
+BT /F2 20 Tf 56 748 Td (Action lanjutan) Tj ET
+BT /F1 11 Tf 56 716 Td (Kunci      PIC                 Tenggat        Status) Tj ET
+BT /F1 11 Tf 56 698 Td (ATL-118    Sekar Wulandari     4 Des 2026     Menunggu) Tj ET
+BT /F1 11 Tf 56 680 Td (ATL-121    Laksmi Anindita     2 Des 2026     Berjalan) Tj ET
+BT /F1 11 Tf 56 662 Td (SNJ-044    Taufik Harahap      9 Des 2026     Blocked) Tj ET
+BT /F1 11 Tf 56 644 Td (LNT-072    Nirmala Kusumo      4 Des 2026     Berjalan) Tj ET
+BT /F2 13 Tf 56 618 Td (Catatan tindak lanjut) Tj ET
+BT /F1 11 Tf 56 596 Td (Action yang menunggu keputusan Ari ditandai pada Action Tracker. Follow-up) Tj ET
+BT /F1 11 Tf 56 580 Td (dilakukan hari Rabu pagi sebelum sprint review. Action yang Blocked dibahas ulang) Tj ET
+BT /F1 11 Tf 56 564 Td (pada weekly Holding.) Tj ET
+56 56 m 539 56 l S
+BT /F1 9 Tf 56 40 Td (Notulen Briefing Senin, 30 November 2026) Tj ET
+BT /F1 9 Tf 470 40 Td (Halaman 3 dari 4) Tj ET
+endstream
+endobj
+12 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 13 0 R >>
+endobj
+13 0 obj
+<< /Length 856 >>
+stream
+BT /F1 9 Tf 56 790 Td (Dokumen contoh sintetis, bukan data nyata) Tj ET
+56 780 m 539 780 l S
+BT /F2 20 Tf 56 748 Td (Risiko dan catatan) Tj ET
+BT /F2 13 Tf 56 708 Td (Risiko) Tj ET
+BT /F1 11 Tf 56 686 Td (Risiko utama minggu ini adalah keterlambatan data stok pada Migrasi Gudang Senja.) Tj ET
+BT /F1 11 Tf 56 670 Td (Jika tabel stok belum cocok sampai Jumat, cutover bergeser lagi dan komitmen) Tj ET
+BT /F1 11 Tf 56 654 Td (kuartal ikut berubah.) Tj ET
+BT /F2 13 Tf 56 622 Td (Catatan) Tj ET
+BT /F1 11 Tf 56 600 Td (Rapat berikutnya: sprint review Portal Mitra Atlas, Rabu, 2 Desember 2026, 14.00) Tj ET
+BT /F1 11 Tf 56 584 Td (WIB. Dokumen ini adalah contoh dengan isi sintetis untuk menguji penampil dokumen.) Tj ET
+56 56 m 539 56 l S
+BT /F1 9 Tf 56 40 Td (Notulen Briefing Senin, 30 November 2026) Tj ET
+BT /F1 9 Tf 470 40 Td (Halaman 4 dari 4) Tj ET
+endstream
+endobj
+xref
+0 14
+0000000000 65535 f 
+0000000009 00000 n 
+0000000072 00000 n 
+0000000149 00000 n 
+0000000246 00000 n 
+0000000348 00000 n 
+0000000449 00000 n 
+0000000585 00000 n 
+0000001849 00000 n 
+0000001985 00000 n 
+0000003411 00000 n 
+0000003549 00000 n 
+0000004628 00000 n 
+0000004766 00000 n 
+trailer
+<< /Size 14 /Root 1 0 R /Info 5 0 R >>
+startxref
+5673
+%%EOF

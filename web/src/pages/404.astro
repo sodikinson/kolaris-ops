@@ -1,0 +1,12 @@
+---
+import TidakDitemukan from "@/components/shell/TidakDitemukan"
+import { SEKARANG } from "@/fixtures/clock"
+import AppLayout from "@/layouts/AppLayout.astro"
+import { formatHariTanggal } from "@/lib/format"
+
+const subtitle = `${formatHariTanggal(SEKARANG)} · halaman yang dicari tidak tersedia`
+---
+
+<AppLayout title="Halaman tidak ditemukan" subtitle={subtitle}>
+  <TidakDitemukan />
+</AppLayout>
