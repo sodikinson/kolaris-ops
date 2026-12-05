@@ -4,8 +4,12 @@ import {
   pekanRetro,
   pekanRetroDefault,
   type Baseline,
+  type BlockerPekan,
   type FormRetro,
+  type Kontribusi,
+  type KpiPeran,
   type PerubahanScope,
+  type TindakLanjutRetro,
 } from "@/fixtures/retro"
 import { sumberSinkron } from "@/fixtures/sync"
 import {
@@ -61,6 +65,10 @@ export default function RetrospectiveApp() {
   const [bukaId, setBukaId] = React.useState<string | null>(null)
   const [baselineLokal, setBaselineLokal] = React.useState<Record<string, Baseline>>({})
   const [perubahanLokal, setPerubahanLokal] = React.useState<Record<string, PerubahanScope[]>>({})
+  const [tindakLokal, setTindakLokal] = React.useState<Record<string, TindakLanjutRetro[]>>({})
+  const [blockerLokal, setBlockerLokal] = React.useState<Record<string, BlockerPekan[]>>({})
+  const [kontribusiLokal, setKontribusiLokal] = React.useState<Record<string, Kontribusi[]>>({})
+  const [kpiLokal, setKpiLokal] = React.useState<Record<string, KpiPeran[]>>({})
   const [draf, setDraf] = React.useState<Record<string, FormRetro>>({})
   const [simpanan, setSimpanan] = React.useState<Record<string, { form: FormRetro; pada: string }>>({})
 
@@ -76,6 +84,10 @@ export default function RetrospectiveApp() {
   const review = pekanDariId(mingguId) ?? pekanRetro[0]!
   const baseline = baselineLokal[review.id] ?? review.baseline
   const perubahan = perubahanLokal[review.id] ?? review.perubahan
+  const tindakLanjut = tindakLokal[review.id] ?? review.tindakLanjut
+  const blocker = blockerLokal[review.id] ?? review.blocker
+  const kontribusi = kontribusiLokal[review.id] ?? review.kontribusi
+  const kpi = kpiLokal[review.id] ?? review.kpi
   const formTersimpan = simpanan[review.id]?.form ?? review.form
   const disimpanPada = simpanan[review.id]?.pada ?? review.formDisimpanPada
   const formAktif = draf[review.id] ?? formTersimpan
@@ -83,8 +95,8 @@ export default function RetrospectiveApp() {
   const kelengkapan = kelengkapanStandup(pumble, review, HARI_INI)
   const hariIni = HARI_INI
   const reviewAktif = React.useMemo(
-    () => ({ ...review, baseline, perubahan }),
-    [review, baseline, perubahan],
+    () => ({ ...review, baseline, perubahan, tindakLanjut, blocker, kontribusi, kpi }),
+    [review, baseline, perubahan, tindakLanjut, blocker, kontribusi, kpi],
   )
   const onBukaTerpakai = React.useCallback(() => setBukaId(null), [])
 
@@ -130,6 +142,7 @@ export default function RetrospectiveApp() {
       />
       <PerubahanScopeSection
         key={`scope-${review.id}`}
+        review={review}
         baseline={baseline}
         perubahan={perubahan}
         sekarang={SEKARANG}
@@ -139,6 +152,7 @@ export default function RetrospectiveApp() {
             [review.id]: konfirmasiAlasan(perubahan, perubahanId, alasan, SEKARANG.toISOString()),
           }))
         }
+        onCatat={(daftar) => setPerubahanLokal((nilai) => ({ ...nilai, [review.id]: daftar }))}
         index={2}
       />
       <BlockerSection
@@ -147,6 +161,7 @@ export default function RetrospectiveApp() {
         sekarang={SEKARANG}
         kelengkapan={kelengkapan}
         waktuSumber={waktuSumber}
+        onUbah={(daftar) => setBlockerLokal((nilai) => ({ ...nilai, [review.id]: daftar }))}
         index={2}
       />
       <KontribusiSection
@@ -156,12 +171,17 @@ export default function RetrospectiveApp() {
         cakupan={pumble.cakupan}
         catatan={pumble.catatan}
         waktuSumber={pumble.berhasilPada}
+        sekarang={SEKARANG}
+        onUbahKontribusi={(daftar) => setKontribusiLokal((nilai) => ({ ...nilai, [review.id]: daftar }))}
+        onUbahKpi={(daftar) => setKpiLokal((nilai) => ({ ...nilai, [review.id]: daftar }))}
         index={2}
       />
       <TindakLanjutSection
         key={`tindak-${review.id}`}
         review={reviewAktif}
         hariIni={hariIni}
+        sekarang={SEKARANG}
+        onUbah={(daftar) => setTindakLokal((nilai) => ({ ...nilai, [review.id]: daftar }))}
         index={2}
       />
       <RetroForm

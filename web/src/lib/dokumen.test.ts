@@ -15,11 +15,15 @@ import { agendaTerdekat } from "../fixtures/meetings.ts"
 import { people } from "../fixtures/people.ts"
 import { projects } from "../fixtures/projects.ts"
 import {
+  BATAS_CATATAN,
+  BATAS_METADATA,
   bedaBaris,
   bidangBerubah,
   bolehHapusVersi,
   buatDokumen,
   cariCatatan,
+  catatanSama,
+  FOLDER_CATATAN,
   hapusVersi,
   hrefInternalAman,
   idDokumenBerikut,
@@ -28,25 +32,38 @@ import {
   kategoriLabel,
   kunciKategori,
   kunciProyek,
+  mentahDariCatatan,
+  metadataSama,
   opsiKategori,
   opsiProyek,
   pathArsip,
+  pathCatatanBaru,
   periksaImpor,
+  periksaBisaDisunting,
   petakanKunciAction,
   pindaiVault,
   propsViewer,
+  relasiActionAwal,
+  selaraskanIsian,
   selesaikanKonflik,
   sha256Hex,
+  simpanCatatan,
+  slugJudul,
   tambahVersi,
   tautanSumber,
   teksCari,
   terapkanKegagalan,
+  tulisCatatan,
+  ubahMetadata,
   uraiCatatan,
   uraiInline,
   uraiMarkdown,
+  validasiCatatan,
   validasiMetadata,
   versiTerbaru,
   type BerkasImpor,
+  type CatatanMentah,
+  type CatatanUrai,
   type MetadataMentah,
 } from "./dokumen.ts"
 import { tentukanTampilan } from "./viewer.ts"
@@ -332,7 +349,7 @@ test("validasiMetadata menolak judul kosong, tanggal tidak valid, dan kunci acti
   assert.match(hasil.galat.action ?? "", /ZZZ-1/)
   assert.ok(!(hasil.galat.action ?? "").includes("ATL-118"))
   assert.ok(!validasiMetadata({ ...metadataSah, judul: "x".repeat(121) }, kunciAction).ok)
-  assert.deepEqual(petakanKunciAction("", kunciAction), { ids: [], tidakDikenal: [] })
+  assert.deepEqual(petakanKunciAction("", kunciAction), { ids: [], tidakDikenal: [], ambigu: [] })
 })
 
 test("buatDokumen menetapkan id stabil, versi 1, dan path relatif tanpa mengubah arsip lama", () => {
@@ -523,7 +540,7 @@ test("uraiCatatan menolak file tanpa front matter, tanpa keputusan, atau dengan 
   const tanggalSalah = uraiCatatan("---\njudul: a\ntanggal: 1 Nov\nkeputusan: b\n---\nisi")
   assert.ok(!tanggalSalah.ok && /YYYY-MM-DD/.test(tanggalSalah.alasan))
   const crlf = uraiCatatan("---\r\njudul: a\r\ntanggal: 2026-11-01\r\nkeputusan: b\r\n---\r\nisi\r\n")
-  assert.ok(crlf.ok && crlf.catatan.isi === "isi\n")
+  assert.ok(crlf.ok && crlf.catatan.isi === "isi")
 })
 
 test("tautanSumber memetakan id sumber ke URL area lain dan menolak yang tak dikenal", () => {
@@ -761,4 +778,1048 @@ test("catatan fixture n05 menampilkan tag HTML sebagai teks, bukan elemen", () =
       (b) => b.t === "paragraf" && b.isi.some((i) => i.t === "kode" && i.v === tagBerbahaya),
     ),
   )
+})
+
+const mentahCatatan: CatatanMentah = {
+  judul: "Keputusan vendor: pilih A",
+  tanggal: "2026-12-02",
+  keputusan: "Pilih Vendor A.",
+  alasan: "Lebih murah",
+  pic: "laksmi",
+  sumber: "d02, a14; lap-2026-11-27",
+  isi: "## Rincian\n\n- satu",
+}
+
+const urai = (teks: string) => {
+  const hasil = uraiCatatan(teks)
+  assert.ok(hasil.ok)
+  return hasil.catatan
+}
+
+const sahkan = (mentah: CatatanMentah): CatatanUrai => {
+  const hasil = validasiCatatan(mentah)
+  assert.ok(hasil.ok, JSON.stringify(hasil))
+  return hasil.catatan
+}
+
+const dariBerkas = (teks: string, ubah: Partial<CatatanMentah> = {}) =>
+  sahkan({ ...mentahDariCatatan(urai(teks)), ...ubah })
+
+const tulis = (catatan: CatatanUrai, barisLain: string[] = []) => {
+  const hasil = tulisCatatan(catatan, barisLain)
+  assert.ok(hasil.ok, JSON.stringify(hasil))
+  return hasil.teks
+}
+
+test("catatan: ditulis dengan front matter berurutan dan dibaca kembali apa adanya oleh uraiCatatan", () => {
+  const catatan = sahkan(mentahCatatan)
+  assert.deepEqual(catatan, {
+    judul: "Keputusan vendor: pilih A",
+    tanggal: "2026-12-02",
+    keputusan: "Pilih Vendor A.",
+    alasan: "Lebih murah",
+    pic: "laksmi",
+    sumber: ["d02", "a14", "lap-2026-11-27"],
+    isi: "## Rincian\n\n- satu",
+  })
+  const teks = tulis(catatan)
+  assert.equal(
+    teks,
+    "---\njudul: Keputusan vendor: pilih A\ntanggal: 2026-12-02\nkeputusan: Pilih Vendor A.\nalasan: Lebih murah\npic: laksmi\nsumber: d02, a14, lap-2026-11-27\n---\n\n## Rincian\n\n- satu\n",
+  )
+  assert.deepEqual(uraiCatatan(teks), { ok: true, catatan })
+})
+
+test("catatan: bidang opsional yang kosong tidak ditulis dan tetap kembali kosong", () => {
+  const catatan = sahkan({
+    judul: "Minimal",
+    tanggal: "2026-12-02",
+    keputusan: "Ya",
+    alasan: "  ",
+    pic: "",
+    sumber: " ; , ",
+    isi: "\n\n",
+  })
+  assert.deepEqual(catatan.sumber, [])
+  const teks = tulis(catatan)
+  assert.equal(teks, "---\njudul: Minimal\ntanggal: 2026-12-02\nkeputusan: Ya\n---\n")
+  assert.deepEqual(uraiCatatan(teks), { ok: true, catatan: { ...catatan, alasan: "", pic: "", sumber: [], isi: "" } })
+})
+
+const nilaiAneh: { nama: string; mentah: CatatanMentah; harapan: Partial<CatatanUrai> }[] = [
+  {
+    nama: "titik dua dan tanda kutip",
+    mentah: {
+      ...mentahCatatan,
+      judul: 'Rapat "vendor": A: B',
+      keputusan: "Pilih 'A': ya, bukan \"B\"",
+      alasan: "Kata kunci: harga # murah",
+    },
+    harapan: { judul: 'Rapat "vendor": A: B', keputusan: "Pilih 'A': ya, bukan \"B\"" },
+  },
+  {
+    nama: "spasi di awal dan akhir",
+    mentah: {
+      judul: "   judul   ",
+      tanggal: "2026-12-02",
+      keputusan: "\u00a0keputusan\u00a0",
+      alasan: "  alasan  ",
+      pic: "  laksmi ",
+      sumber: "  d01 ,  a02  ;; ",
+      isi: "\n\n  isi  \n\n",
+    },
+    harapan: { judul: "judul", keputusan: "keputusan", sumber: ["d01", "a02"], isi: "isi" },
+  },
+  {
+    nama: "unicode",
+    mentah: {
+      ...mentahCatatan,
+      judul: "Évaluasi café — 日本語 😀 العربية",
+      keputusan: "Pilih ß ñ ø 🎉 ﬁ",
+      pic: "Ångström",
+      sumber: "ré-fé, 文書-1",
+    },
+    harapan: { judul: "Évaluasi café — 日本語 😀 العربية", sumber: ["ré-fé", "文書-1"] },
+  },
+  {
+    nama: "nilai yang menyerupai kunci dan penutup front matter",
+    mentah: {
+      ...mentahCatatan,
+      judul: "keputusan: palsu",
+      keputusan: "tanggal: 1999-01-01",
+      alasan: "judul: x",
+      pic: "---",
+      isi: "---\njudul: palsu\n---\nisi\n\n---\nlagi",
+    },
+    harapan: { judul: "keputusan: palsu", pic: "---", isi: "---\njudul: palsu\n---\nisi\n\n---\nlagi" },
+  },
+  {
+    nama: "baris baru Windows di isi",
+    mentah: { ...mentahCatatan, isi: "a\r\nb\r\n\r\nc\r\n" },
+    harapan: { isi: "a\nb\n\nc" },
+  },
+  {
+    nama: "panjang tepat di batas",
+    mentah: {
+      ...mentahCatatan,
+      judul: "j".repeat(BATAS_CATATAN.judul),
+      keputusan: "k".repeat(BATAS_CATATAN.keputusan),
+      alasan: "a".repeat(BATAS_CATATAN.alasan),
+      pic: "p".repeat(BATAS_CATATAN.pic),
+      sumber: "s".repeat(BATAS_CATATAN.sumber),
+      isi: "i".repeat(BATAS_CATATAN.isi),
+    },
+    harapan: {},
+  },
+]
+
+test("catatan: nilai aneh kembali persis seperti yang diketik (setelah dipangkas) lewat uraiCatatan", () => {
+  for (const { nama, mentah, harapan } of nilaiAneh) {
+    const catatan = sahkan(mentah)
+    for (const [bidang, nilai] of Object.entries(harapan)) {
+      assert.deepEqual(catatan[bidang as keyof CatatanUrai], nilai, `${nama}: ${bidang}`)
+    }
+    assert.deepEqual(uraiCatatan(tulis(catatan)), { ok: true, catatan }, nama)
+  }
+})
+
+const sisipan = ["\n", "\r", "\r\n", "\u2028", "\u2029", "\u0085", "\u0000", "\t", "\u007f"]
+
+test("catatan: bidang satu baris menolak baris baru dan karakter kontrol, tanpa menulis berkas", () => {
+  for (const bidang of ["judul", "keputusan", "alasan", "pic"] as const) {
+    for (const pemisah of sisipan) {
+      const hasil = validasiCatatan({ ...mentahCatatan, [bidang]: `a${pemisah}b` })
+      assert.ok(!hasil.ok, `${bidang} ${JSON.stringify(pemisah)}`)
+      assert.match(hasil.galat[bidang] ?? "", /satu baris/, bidang)
+      assert.ok(!("teks" in hasil))
+    }
+  }
+  for (const pemisah of sisipan) {
+    const hasil = validasiCatatan({ ...mentahCatatan, sumber: `d01, a${pemisah}b` })
+    assert.ok(!hasil.ok && /satu baris/.test(hasil.galat.sumber ?? ""), JSON.stringify(pemisah))
+  }
+})
+
+test("catatan: tidak ada nilai yang bisa menutup atau memecah front matter", () => {
+  for (const bidang of ["judul", "keputusan", "alasan", "pic"] as const) {
+    for (const suntikan of [
+      "x\n---\n# isi palsu",
+      "x\r---\rjudul: palsu",
+      "x\u2028---",
+      "\n---\nkeputusan: palsu\n---",
+    ]) {
+      const hasil = validasiCatatan({ ...mentahCatatan, [bidang]: suntikan })
+      assert.ok(!hasil.ok, `${bidang} ${JSON.stringify(suntikan)}`)
+      assert.ok(hasil.galat[bidang])
+    }
+  }
+  const isiAman = validasiCatatan({ ...mentahCatatan, isi: "---\n---\nkeputusan: palsu\n---" })
+  assert.ok(isiAman.ok)
+  assert.deepEqual(uraiCatatan(tulis(isiAman.catatan)), { ok: true, catatan: isiAman.catatan })
+})
+
+test("catatan: butir sumber tidak boleh memuat pemisah koma atau titik koma, kosong, atau ganda", () => {
+  for (const butir of ["a,b", "a;b", ",", "x;"]) {
+    const hasil = tulisCatatan({ ...sahkan(mentahCatatan), sumber: ["d01", butir] })
+    assert.ok(!hasil.ok, butir)
+    assert.match(hasil.galat.sumber ?? "", /koma atau titik koma/)
+  }
+  assert.ok(!tulisCatatan({ ...sahkan(mentahCatatan), sumber: [""] }).ok)
+  assert.ok(!tulisCatatan({ ...sahkan(mentahCatatan), sumber: [" d01"] }).ok)
+  const ganda = validasiCatatan({ ...mentahCatatan, sumber: "d01, a02; d01" })
+  assert.ok(!ganda.ok)
+  assert.match(ganda.galat.sumber ?? "", /dua kali/)
+  assert.ok(
+    !validasiCatatan({
+      ...mentahCatatan,
+      sumber: Array.from({ length: BATAS_CATATAN.jumlahSumber + 1 }, (_, i) => `s${i}`).join(", "),
+    }).ok,
+  )
+})
+
+test("catatan: bidang wajib, tanggal, dan panjang divalidasi di batas", () => {
+  const galat = (mentah: Partial<CatatanMentah>) => {
+    const hasil = validasiCatatan({ ...mentahCatatan, ...mentah })
+    assert.ok(!hasil.ok, JSON.stringify(mentah))
+    return hasil.galat
+  }
+  assert.equal(galat({ judul: "   " }).judul, "Judul wajib diisi.")
+  assert.match(galat({ keputusan: "" }).keputusan ?? "", /wajib diisi/)
+  for (const tanggal of ["", "2026-02-30", "02-12-2026", "2026-12-02 ", "2026-13-01", "0000-01-01", "2026-1-2"]) {
+    assert.match(galat({ tanggal }).tanggal ?? "", /tanggal yang valid/, tanggal)
+  }
+  assert.match(galat({ judul: "j".repeat(BATAS_CATATAN.judul + 1) }).judul ?? "", /maksimal 120/)
+  assert.match(galat({ keputusan: "k".repeat(BATAS_CATATAN.keputusan + 1) }).keputusan ?? "", /maksimal 300/)
+  assert.match(galat({ alasan: "a".repeat(BATAS_CATATAN.alasan + 1) }).alasan ?? "", /maksimal 500/)
+  assert.match(galat({ pic: "p".repeat(BATAS_CATATAN.pic + 1) }).pic ?? "", /maksimal 60/)
+  assert.match(galat({ sumber: "s".repeat(BATAS_CATATAN.sumber + 1) }).sumber ?? "", /maksimal 80/)
+  assert.match(galat({ isi: "i".repeat(BATAS_CATATAN.isi + 1) }).isi ?? "", /maksimal 20\.000/)
+  assert.deepEqual(Object.keys(galat({ judul: "", keputusan: "", tanggal: "x" })).sort(), [
+    "judul",
+    "keputusan",
+    "tanggal",
+  ])
+})
+
+test("catatan: berkas yang ditulis tidak pernah dibaca berbeda oleh uraiCatatan (uji acak dengan benih tetap)", () => {
+  const aman = ["a", "Z", "x", " ", ":", ": ", "-", "---", "#", '"', "'", "é", "日", "😀", "\u00a0", "d01"]
+  const berbahaya = ["\n", "\r", "\u2028", "\t", ",", ";", "\n---\n"]
+  const alfabet = [...aman, ...aman, ...aman, ...berbahaya]
+  let benih = 12345
+  const acak = (n: number) => {
+    benih = (benih * 1103515245 + 12345) % 2147483648
+    return Math.floor(benih / 65536) % n
+  }
+  const teks = (min = 0) =>
+    Array.from({ length: min + acak(7) }, () => alfabet[acak(alfabet.length)]!).join("")
+  let diterima = 0
+  let ditolak = 0
+  for (let i = 0; i < 6000; i++) {
+    const hasil = validasiCatatan({
+      judul: teks(1),
+      tanggal: i % 7 === 0 ? teks() : "2026-12-02",
+      keputusan: teks(1),
+      alasan: teks(),
+      pic: teks(),
+      sumber: teks(),
+      isi: teks(),
+    })
+    if (!hasil.ok) {
+      ditolak++
+      continue
+    }
+    diterima++
+    assert.deepEqual(uraiCatatan(tulis(hasil.catatan)), { ok: true, catatan: hasil.catatan }, JSON.stringify(hasil.catatan))
+  }
+  assert.ok(diterima > 200 && ditolak > 200, `${diterima}/${ditolak}`)
+})
+
+test("path catatan: slug huruf kecil ASCII tanpa pemisah folder, .., atau titik di awal", () => {
+  assert.equal(slugJudul("Keputusan Vendor Pemindai A"), "keputusan-vendor-pemindai-a")
+  assert.equal(slugJudul("Évaluasi Å café"), "evaluasi-a-cafe")
+  assert.equal(slugJudul("../../etc/passwd"), "etc-passwd")
+  assert.equal(slugJudul("..\\..\\rahasia"), "rahasia")
+  assert.equal(slugJudul(".tersembunyi"), "tersembunyi")
+  assert.equal(slugJudul("日本語 😀"), "catatan")
+  assert.equal(slugJudul("   "), "catatan")
+  assert.equal(slugJudul("x".repeat(200)).length, 60)
+  assert.equal(slugJudul(`${"x".repeat(59)} y`), "x".repeat(59))
+
+  for (const judul of ["a/b", "a\\b", "..", "...x", ".env", "A  B", "x:y", "é", "‮", "CON"]) {
+    const path = pathCatatanBaru("2026-12-02", judul, [])
+    assert.match(path, /^knowledge\/keputusan\/2026-12-02-[a-z0-9]+(-[a-z0-9]+)*\.md$/, judul)
+    assert.ok(!path.includes("..") && !path.includes("\\"), path)
+    assert.ok(path.split("/").every((bagian) => !bagian.startsWith(".")), path)
+    assert.ok(path.startsWith(`${FOLDER_CATATAN}/`))
+  }
+})
+
+test("path catatan: unik terhadap indeks dan disk, tanpa membedakan huruf besar-kecil", () => {
+  const dasar = "knowledge/keputusan/2026-12-02-uji-path"
+  assert.equal(pathCatatanBaru("2026-12-02", "Uji path", []), `${dasar}.md`)
+  assert.equal(pathCatatanBaru("2026-12-02", "Uji path", [`${dasar}.md`]), `${dasar}-2.md`)
+  assert.equal(
+    pathCatatanBaru("2026-12-02", "Uji path", [`${dasar}.md`, `${dasar}-2.md`, "x.md"]),
+    `${dasar}-3.md`,
+  )
+  assert.equal(
+    pathCatatanBaru("2026-12-02", "Uji path", ["Knowledge/Keputusan/2026-12-02-Uji-Path.MD"]),
+    `${dasar}-2.md`,
+  )
+  assert.equal(
+    pathCatatanBaru("2026-12-02", "Uji path", [`${dasar.toUpperCase()}.MD`]),
+    `${dasar}-2.md`,
+  )
+})
+
+test("buat catatan: masuk ke indeks dan disk dengan id berikutnya, path unik, dan langsung bisa dicari", async () => {
+  const indeks = bekukan(structuredClone([...catatanTerindeks]))
+  const disk = bekukan(structuredClone([...berkasVaultDiDisk]))
+  const catatan = sahkan({ ...mentahCatatan, judul: "Pilih vendor Zebra", isi: "Rincian tentang zebra." })
+  const hasil = await simpanCatatan(indeks, disk, catatan)
+  assert.ok(hasil.ok)
+  assert.equal(hasil.id, "n07")
+  assert.equal(hasil.path, "knowledge/keputusan/2026-12-02-pilih-vendor-zebra.md")
+  assert.equal(hasil.indeks.length, indeks.length + 1)
+  assert.equal(hasil.disk.length, disk.length + 1)
+  assert.equal(hasil.indeks[0], indeks[0])
+  assert.equal(hasil.disk[0], disk[0])
+
+  const baru = hasil.indeks[hasil.indeks.length - 1]!
+  assert.deepEqual(baru, { id: "n07", path: hasil.path, isi: tulis(catatan), sha256: hashDisk(tulis(catatan)) })
+  assert.equal(hasil.sha256, baru.sha256)
+  assert.deepEqual(hasil.disk[hasil.disk.length - 1], { path: hasil.path, isi: baru.isi })
+  assert.deepEqual(urai(baru.isi), catatan)
+
+  const dalamIndeks = hasil.indeks.flatMap((c) => {
+    const u = uraiCatatan(c.isi)
+    return u.ok ? [{ id: c.id, catatan: u.catatan }] : []
+  })
+  assert.deepEqual(cariCatatan(dalamIndeks, "zebra").map((r) => r.id), ["n07"])
+  assert.deepEqual(cariCatatan(dalamIndeks, "pilih vendor zebra").map((r) => r.id), ["n07"])
+
+  const pindai = pindaiVault(
+    hasil.indeks,
+    hasil.disk.map((b) => ({ path: b.path, sha256: hashDisk(b.isi) })),
+  )
+  assert.ok(pindai.sama.includes(hasil.path))
+  assert.ok(!pindai.berubah.includes(hasil.path) && !pindai.baru.includes(hasil.path))
+})
+
+test("buat catatan: judul dan tanggal yang sama atau path yang sudah ada di disk diberi akhiran", async () => {
+  const pertama = await simpanCatatan(catatanTerindeks, berkasVaultDiDisk, sahkan(mentahCatatan))
+  assert.ok(pertama.ok)
+  const kedua = await simpanCatatan(pertama.indeks, pertama.disk, sahkan(mentahCatatan))
+  assert.ok(kedua.ok)
+  assert.equal(pertama.id, "n07")
+  assert.equal(kedua.id, "n08")
+  assert.equal(kedua.path, pertama.path.replace(/\.md$/, "-2.md"))
+
+  const diDiskSaja = await simpanCatatan(
+    catatanTerindeks,
+    berkasVaultDiDisk,
+    sahkan({ ...mentahCatatan, tanggal: "2026-12-01", judul: "Jadwal sprint review Atlas" }),
+  )
+  assert.ok(diDiskSaja.ok)
+  assert.equal(diDiskSaja.path, "knowledge/keputusan/2026-12-01-jadwal-sprint-review-atlas-2.md")
+
+  const diIndeksSaja = await simpanCatatan(
+    catatanTerindeks,
+    berkasVaultDiDisk,
+    sahkan({ ...mentahCatatan, tanggal: "2026-11-18", judul: "Akses dokumen HR" }),
+  )
+  assert.ok(diIndeksSaja.ok)
+  assert.equal(diIndeksSaja.path, "knowledge/keputusan/2026-11-18-akses-dokumen-hr-2.md")
+})
+
+test("buat catatan: isian yang tidak sah ditolak tanpa mengubah indeks atau disk", async () => {
+  const indeks = bekukan(structuredClone([...catatanTerindeks]))
+  const disk = bekukan(structuredClone([...berkasVaultDiDisk]))
+  const hasil = await simpanCatatan(indeks, disk, { ...sahkan(mentahCatatan), judul: "a\n---\nb", sumber: ["a,b"] })
+  assert.ok(!hasil.ok && hasil.alasan === "galat")
+  assert.ok(hasil.galat.judul && hasil.galat.sumber)
+  assert.ok(!("indeks" in hasil))
+})
+
+test("sunting catatan: id dan path tetap, hanya entri itu yang berubah, dan berkas dibaca kembali", async () => {
+  const indeks = bekukan(structuredClone([...catatanTerindeks]))
+  const disk = bekukan(structuredClone([...berkasVaultDiDisk]))
+  const lama = urai(indeks[0]!.isi)
+  const catatan = dariBerkas(indeks[0]!.isi, {
+    judul: "Briefing Senin (direvisi)",
+    sumber: [...lama.sumber, "m5"].join(", "),
+    isi: `${lama.isi}\n\nTambahan.`,
+  })
+  assert.ok(catatan.isi.endsWith("Tambahan."))
+  const hasil = await simpanCatatan(indeks, disk, catatan, "n01")
+  assert.ok(hasil.ok)
+  assert.equal(hasil.id, "n01")
+  assert.equal(hasil.path, indeks[0]!.path)
+  assert.deepEqual(
+    hasil.indeks.map((c) => [c.id, c.path]),
+    indeks.map((c) => [c.id, c.path]),
+  )
+  assert.equal(hasil.indeks.length, indeks.length)
+  assert.equal(hasil.disk.length, disk.length)
+  for (let i = 1; i < indeks.length; i++) assert.equal(hasil.indeks[i], indeks[i])
+  for (let i = 1; i < disk.length; i++) assert.equal(hasil.disk[i], disk[i])
+  assert.deepEqual(urai(hasil.indeks[0]!.isi), catatan)
+  assert.equal(hasil.indeks[0]!.sha256, hashDisk(hasil.indeks[0]!.isi))
+  assert.equal(hasil.disk[0]!.isi, hasil.indeks[0]!.isi)
+  assert.equal(hasil.sha256, hasil.indeks[0]!.sha256)
+
+  const lagi = await simpanCatatan(hasil.indeks, hasil.disk, dariBerkas(hasil.indeks[0]!.isi), "n01")
+  assert.ok(lagi.ok)
+  assert.equal(lagi.indeks[0]!.isi, hasil.indeks[0]!.isi)
+})
+
+test("sunting catatan: baris front matter lain (mis. tags) dipertahankan apa adanya", async () => {
+  const isi = "---\r\njudul: Lama\r\ntanggal: 2026-11-01\r\nkeputusan: Lama\r\ntags: [mom, holding]\r\naliases:\r\n  - lain\r\nsumber: d01\r\n---\r\n\r\nisi lama\r\n"
+  const path = "knowledge/mom/lama.md"
+  const hasil = await simpanCatatan(
+    [{ id: "n01", path, isi, sha256: await sha256Hex(isi) }],
+    [{ path, isi }],
+    dariBerkas(isi, { judul: "Baru", isi: "isi baru" }),
+    "n01",
+  )
+  assert.ok(hasil.ok)
+  assert.equal(
+    hasil.indeks[0]!.isi,
+    "---\njudul: Baru\ntanggal: 2026-11-01\nkeputusan: Lama\nsumber: d01\ntags: [mom, holding]\naliases:\n  - lain\n---\n\nisi baru\n",
+  )
+  assert.deepEqual(urai(hasil.indeks[0]!.isi), dariBerkas(isi, { judul: "Baru", isi: "isi baru" }))
+})
+
+test("sunting catatan: file di folder yang berbeda dari indeks tidak ditimpa, perubahan diblokir", async () => {
+  const indeks = bekukan(structuredClone([...catatanTerindeks]))
+  const disk = bekukan(structuredClone([...berkasVaultDiDisk]))
+  const diDisk = disk.find((b) => b.path === PATH_N02)!
+  const catatan = dariBerkas(indeks[1]!.isi, { keputusan: "Keputusan baru dari aplikasi." })
+  const hasil = await simpanCatatan(indeks, disk, catatan, "n02")
+  assert.deepEqual(hasil, { ok: false, alasan: "konflik", path: PATH_N02, sha256Disk: hashDisk(diDisk.isi) })
+})
+
+test("sunting catatan: setelah konflik diselesaikan lewat resolusi yang ada, simpan berikutnya menulis persis isian yang diberikan", async () => {
+  const indeks = [...catatanTerindeks]
+  const disk = [...berkasVaultDiDisk]
+  const catatan = dariBerkas(indeks[1]!.isi, { keputusan: "Keputusan baru dari aplikasi." })
+  const blok = await simpanCatatan(indeks, disk, catatan, "n02")
+  assert.ok(!blok.ok && blok.alasan === "konflik")
+
+  const dariFolder = selesaikanKonflik(indeks, disk, PATH_N02, "pakai-folder", blok.sha256Disk)
+  const a = await simpanCatatan(dariFolder.indeks, dariFolder.disk, catatan, "n02")
+  assert.ok(a.ok)
+  assert.equal(urai(a.disk.find((b) => b.path === PATH_N02)!.isi).keputusan, "Keputusan baru dari aplikasi.")
+
+  const dariAplikasi = selesaikanKonflik(indeks, disk, PATH_N02, "pakai-aplikasi", blok.sha256Disk)
+  const b = await simpanCatatan(dariAplikasi.indeks, dariAplikasi.disk, catatan, "n02")
+  assert.ok(b.ok)
+})
+
+test("sunting catatan: file hilang dari folder atau tidak terbaca ditolak dengan alasan", async () => {
+  const catatan = dariBerkas(catatanTerindeks[0]!.isi)
+  const hilang = await simpanCatatan(catatanTerindeks, berkasVaultDiDisk, catatan, "n06")
+  assert.deepEqual(hilang, { ok: false, alasan: "hilang", path: "knowledge/keputusan/2026-11-18-akses-dokumen-hr.md" })
+
+  const takTerbaca = berkasVaultDiDisk.find((b) => b.path.endsWith("draf-retensi-dokumen.md"))!
+  const indeksBaru = indeksKanBaru(catatanTerindeks, [{ ...takTerbaca, sha256: hashDisk(takTerbaca.isi) }])
+  const ditolak = await simpanCatatan(indeksBaru, berkasVaultDiDisk, catatan, "n07")
+  assert.ok(!ditolak.ok && ditolak.alasan === "tidak-terbaca")
+  assert.equal(ditolak.path, takTerbaca.path)
+  assert.match(ditolak.pesan, /Keputusan belum diisi/)
+})
+
+const mentahDokumen = (d: Dokumen, actionKeys: string): MetadataMentah => ({
+  judul: d.judul,
+  kategori: d.kategori,
+  nomor: d.nomor ?? "",
+  tanggal: d.tanggal,
+  pihak: d.pihak.join(", "),
+  projectId: d.projectId,
+  picId: d.picId,
+  rapatId: d.rapatIds[0] ?? null,
+  actionKeys,
+})
+
+test("ubah metadata: id, versi, checksum, dan path arsip tidak berubah; pencarian dan facet mengikuti", () => {
+  const asli = bekukan(structuredClone(dokumen("d02")))
+  const nilai = validasiMetadata(
+    {
+      ...mentahDokumen(asli, "ATL-118"),
+      judul: "  Judul   baru zebra ",
+      kategori: "laporan",
+      nomor: " NOMOR-9 ",
+      tanggal: "2026-12-01",
+      pihak: "Pihak Zebra; Pihak Dua",
+      projectId: "atlas",
+      picId: "bagas",
+      rapatId: "m1",
+    },
+    kunciAction,
+  )
+  assert.ok(nilai.ok)
+  const baru = ubahMetadata(asli, nilai.nilai)
+  assert.equal(baru.id, "d02")
+  assert.equal(baru.versi, asli.versi)
+  assert.deepEqual(
+    baru.versi.map((v) => [v.nomor, v.sha256, v.pathArsip, v.namaFile, v.src]),
+    asli.versi.map((v) => [v.nomor, v.sha256, v.pathArsip, v.namaFile, v.src]),
+  )
+  assert.deepEqual(
+    { judul: baru.judul, kategori: baru.kategori, nomor: baru.nomor, tanggal: baru.tanggal, pihak: baru.pihak, projectId: baru.projectId, picId: baru.picId, rapatIds: baru.rapatIds, actionIds: baru.actionIds },
+    { judul: "Judul baru zebra", kategori: "laporan", nomor: "NOMOR-9", tanggal: "2026-12-01", pihak: ["Pihak Zebra", "Pihak Dua"], projectId: "atlas", picId: "bagas", rapatIds: ["m1"], actionIds: ["a01"] },
+  )
+  assert.ok(teksCari(baru).includes("zebra") && !teksCari(asli).includes("zebra"))
+  assert.equal(kunciKategori(baru), "Laporan")
+  assert.equal(kunciProyek(baru), namaProyekFixture("atlas"))
+  assert.equal(asli.judul, "MoM Weekly Holding 27 Nov 2026")
+})
+
+const namaProyekFixture = (id: string) => projects.find((p) => p.id === id)!.singkat
+
+test("ubah metadata: validasi yang sama dengan impor menolak judul kosong, tanggal salah, dan kunci tak dikenal", () => {
+  const d = dokumen("d02")
+  const hasil = validasiMetadata({ ...mentahDokumen(d, "ZZZ-1"), judul: " ", tanggal: "2026-02-31" }, kunciAction)
+  assert.ok(!hasil.ok)
+  assert.deepEqual(Object.keys(hasil.galat).sort(), ["action", "judul", "tanggal"])
+})
+
+const daftarApi = [
+  { id: "a01", key: "ATL-118" },
+  { id: "a14", key: "SNJ-305" },
+  { id: "a05", key: "LTR-210" },
+]
+
+test("relasi action: semua id dipertahankan otomatis selama daftar memuat atau gagal, id tak dikenal bisa dilepas begitu daftar siap", () => {
+  const ids = ["a01", "a99", "a14"]
+  assert.deepEqual(relasiActionAwal(ids, daftarApi), { teks: "ATL-118, SNJ-305", dipertahankan: [], takDikenal: ["a99"] })
+  assert.deepEqual(relasiActionAwal(ids, null), { teks: "", dipertahankan: ids, takDikenal: [] })
+  assert.deepEqual(relasiActionAwal([], daftarApi), { teks: "", dipertahankan: [], takDikenal: [] })
+  assert.deepEqual(relasiActionAwal(ids, []), { teks: "", dipertahankan: [], takDikenal: ids })
+
+  const d = { ...dokumen("d02"), actionIds: ids }
+  const awal = relasiActionAwal(ids, daftarApi)
+  const tanpaUbah = validasiMetadata(mentahDokumen(d, awal.teks), daftarApi, d)
+  assert.ok(tanpaUbah.ok)
+  assert.deepEqual([...tanpaUbah.nilai.actionIds].sort(), ["a01", "a14", "a99"])
+  assert.deepEqual(ubahMetadata(d, tanpaUbah.nilai).actionIds.length, 3)
+
+  const apiGagal = relasiActionAwal(ids, null)
+  const saatGagal = validasiMetadata({ ...mentahDokumen(d, apiGagal.teks), judul: "Judul lain" }, [], d)
+  assert.ok(saatGagal.ok)
+  assert.deepEqual(saatGagal.nilai.actionIds, ids)
+  assert.equal(ubahMetadata(d, saatGagal.nilai).judul, "Judul lain")
+})
+
+test("relasi action: id tak dikenal hanya hilang bila pengguna melepasnya setelah daftar siap, tidak saat memuat atau gagal", () => {
+  const ids = ["a01", "a99", "a14", "a98"]
+  const d = { ...dokumen("d02"), actionIds: ids }
+  const tanpa = (dilepas: readonly string[]) => ({
+    actionIds: ids.filter((id) => !dilepas.includes(id)),
+    rapatIds: d.rapatIds,
+  })
+
+  const memuatAtauGagal = relasiActionAwal(ids, null)
+  assert.deepEqual(memuatAtauGagal.takDikenal, [])
+  const saatGagal = validasiMetadata({ ...mentahDokumen(d, memuatAtauGagal.teks), judul: "Judul lain" }, [], tanpa([]))
+  assert.ok(saatGagal.ok)
+  assert.deepEqual(saatGagal.nilai.actionIds, ids)
+
+  const siap = relasiActionAwal(ids, daftarApi)
+  assert.deepEqual(siap.dipertahankan, [])
+  assert.deepEqual(siap.takDikenal, ["a99", "a98"])
+  const utuh = validasiMetadata(mentahDokumen(d, siap.teks), daftarApi, tanpa([]))
+  assert.ok(utuh.ok)
+  assert.deepEqual(utuh.nilai.actionIds, ["a01", "a14", "a99", "a98"])
+  const lepasSatu = validasiMetadata(mentahDokumen(d, siap.teks), daftarApi, tanpa(["a99"]))
+  assert.ok(lepasSatu.ok)
+  assert.deepEqual(lepasSatu.nilai.actionIds, ["a01", "a14", "a98"])
+  const lepasSemua = validasiMetadata(mentahDokumen(d, siap.teks), daftarApi, tanpa(siap.takDikenal))
+  assert.ok(lepasSemua.ok)
+  assert.deepEqual(lepasSemua.nilai.actionIds, ["a01", "a14"])
+
+  const siapKosong = relasiActionAwal(ids, [])
+  assert.deepEqual(siapKosong.takDikenal, ids)
+  const kosongDilepas = validasiMetadata(mentahDokumen(d, siapKosong.teks), [], tanpa(ids))
+  assert.ok(kosongDilepas.ok)
+  assert.deepEqual(kosongDilepas.nilai.actionIds, [])
+})
+
+test("relasi action: relasi yang dikenal bisa dilepas atau ditambah, yang tak dikenal tetap, kunci salah ditolak", () => {
+  const ids = ["a01", "a99", "a14"]
+  const d = { ...dokumen("d02"), actionIds: ids }
+  const lepas = validasiMetadata(mentahDokumen(d, "ATL-118"), daftarApi, d)
+  assert.ok(lepas.ok)
+  assert.deepEqual(lepas.nilai.actionIds, ["a01", "a99"])
+  const tambah = validasiMetadata(mentahDokumen(d, "ATL-118, snj-305, LTR-210"), daftarApi, d)
+  assert.ok(tambah.ok)
+  assert.deepEqual(tambah.nilai.actionIds, ["a01", "a14", "a05", "a99"])
+  const salah = validasiMetadata(mentahDokumen(d, "ATL-118, XYZ-1"), daftarApi, d)
+  assert.ok(!salah.ok)
+  assert.match(salah.galat.action ?? "", /XYZ-1/)
+  const kosong = validasiMetadata(mentahDokumen(d, ""), daftarApi, d)
+  assert.ok(kosong.ok)
+  assert.deepEqual(kosong.nilai.actionIds, ["a99"])
+})
+
+const dua = [
+  { id: "a01", key: "ATL-118" },
+  { id: "a14", key: "ATL-118" },
+  { id: "a30", key: "ATL-118" },
+  { id: "a05", key: "LTR-210" },
+]
+
+test("relasi action: dua action berkunci sama tetap menunjuk id yang tersimpan, bukan yang pertama cocok", () => {
+  const d = { ...dokumen("d04"), actionIds: ["a14"] }
+  const awal = relasiActionAwal(d.actionIds, dua)
+  assert.equal(awal.teks, "ATL-118")
+  const tanpaUbah = validasiMetadata({ ...mentahDokumen(d, awal.teks), nomor: "NOMOR-BARU" }, dua, d)
+  assert.ok(tanpaUbah.ok)
+  assert.deepEqual(tanpaUbah.nilai.actionIds, ["a14"])
+  assert.deepEqual(ubahMetadata(d, tanpaUbah.nilai).actionIds, ["a14"])
+
+  const ganda = { ...dokumen("d04"), actionIds: ["a30", "a01"] }
+  const teksGanda = relasiActionAwal(ganda.actionIds, dua).teks
+  assert.equal(teksGanda, "ATL-118, ATL-118")
+  const utuh = validasiMetadata(mentahDokumen(ganda, teksGanda), dua, ganda)
+  assert.ok(utuh.ok)
+  assert.deepEqual(utuh.nilai.actionIds, ["a30", "a01"])
+
+  const lepasSatu = validasiMetadata(mentahDokumen(ganda, "ATL-118"), dua, ganda)
+  assert.ok(!lepasSatu.ok)
+  assert.match(lepasSatu.galat.action ?? "", /ATL-118.*a01.*a14.*a30/)
+  const lepasDenganId = validasiMetadata(mentahDokumen(ganda, "a30"), dua, ganda)
+  assert.ok(lepasDenganId.ok)
+  assert.deepEqual(lepasDenganId.nilai.actionIds, ["a30"])
+
+  const tambah = validasiMetadata(mentahDokumen(d, "ATL-118, LTR-210"), dua, d)
+  assert.ok(tambah.ok)
+  assert.deepEqual(tambah.nilai.actionIds, ["a14", "a05"])
+})
+
+const duaBerjudul = dua.map((a) => ({ ...a, judul: `Judul ${a.id}` }))
+
+test("relasi action: kunci yang dipakai beberapa action dilaporkan di bidang, bukan dipilihkan yang pertama", () => {
+  const baru = petakanKunciAction("atl-118", dua)
+  assert.deepEqual(
+    baru.ambigu.map((a) => [a.kunci, a.kandidat.map((c) => c.id)]),
+    [["ATL-118", ["a01", "a14", "a30"]]],
+  )
+  const tanpaRelasi = validasiMetadata(mentahDokumen(dokumen("d04"), "ATL-118"), duaBerjudul)
+  assert.ok(!tanpaRelasi.ok)
+  assert.match(tanpaRelasi.galat.action ?? "", /ATL-118.*a01 “Judul a01”, a14 “Judul a14”, a30 “Judul a30”.*id action/)
+  assert.deepEqual(Object.keys(tanpaRelasi.galat), ["action"])
+
+  const sebagian = validasiMetadata(mentahDokumen(dokumen("d04"), "ATL-118, atl-118"), dua)
+  assert.ok(!sebagian.ok)
+  const tambahSatu = { ...dokumen("d04"), actionIds: ["a14"] }
+  assert.ok(!validasiMetadata(mentahDokumen(tambahSatu, "ATL-118, ATL-118"), dua, tambahSatu).ok)
+  const dengan = validasiMetadata(mentahDokumen(dokumen("d04"), "ATL-118, ZZZ-1"), dua)
+  assert.ok(!dengan.ok)
+  assert.match(dengan.galat.action ?? "", /ZZZ-1.*ATL-118/)
+})
+
+test("relasi action: id action memilih satu dari kunci kembar, kunci ditulis sebanyak action memilih semuanya", () => {
+  const pilih = (teks: string) => petakanKunciAction(teks, dua)
+  assert.deepEqual(pilih("a30"), { ids: ["a30"], tidakDikenal: [], ambigu: [] })
+  assert.deepEqual(pilih("A30, LTR-210"), { ids: ["a30", "a05"], tidakDikenal: [], ambigu: [] })
+  assert.deepEqual(pilih("ATL-118, atl-118, ATL-118"), { ids: ["a01", "a14", "a30"], tidakDikenal: [], ambigu: [] })
+  assert.deepEqual(pilih("a30, ATL-118, ATL-118"), { ids: ["a30", "a01", "a14"], tidakDikenal: [], ambigu: [] })
+  assert.equal(pilih("ATL-118, a30").ambigu.length, 1)
+  assert.deepEqual(pilih("LTR-210, ltr-210"), { ids: ["a05"], tidakDikenal: [], ambigu: [] })
+  assert.deepEqual(pilih("ZZZ-1, ZZZ-1, LTR-210"), { ids: ["a05"], tidakDikenal: ["ZZZ-1"], ambigu: [] })
+  assert.deepEqual(pilih("a99"), { ids: [], tidakDikenal: ["A99"], ambigu: [] })
+  const tersimpan = petakanKunciAction("ATL-118", dua, ["a14"])
+  assert.deepEqual(tersimpan, { ids: ["a14"], tidakDikenal: [], ambigu: [] })
+})
+
+test("ubah metadata: relasi rapat yang tidak tampil di formulir dipertahankan", () => {
+  const d = { ...dokumen("d02"), rapatIds: ["m5", "m4", "m9"] }
+  const tanpaUbah = validasiMetadata(mentahDokumen(d, ""), [], d)
+  assert.ok(tanpaUbah.ok)
+  assert.deepEqual(tanpaUbah.nilai.rapatIds, ["m5", "m4", "m9"])
+  const ganti = validasiMetadata({ ...mentahDokumen(d, ""), rapatId: "m2" }, [], d)
+  assert.ok(ganti.ok)
+  assert.deepEqual(ganti.nilai.rapatIds, ["m2", "m4", "m9"])
+  const sama = validasiMetadata({ ...mentahDokumen(d, ""), rapatId: "m4" }, [], d)
+  assert.ok(sama.ok)
+  assert.deepEqual(sama.nilai.rapatIds, ["m4", "m9"])
+  const lepas = validasiMetadata({ ...mentahDokumen(d, ""), rapatId: null }, [], d)
+  assert.ok(lepas.ok)
+  assert.deepEqual(lepas.nilai.rapatIds, ["m4", "m9"])
+  const impor = validasiMetadata({ ...mentahDokumen(d, ""), rapatId: "m1" }, [])
+  assert.ok(impor.ok)
+  assert.deepEqual(impor.nilai.rapatIds, ["m1"])
+})
+
+test("metadata: judul, nomor, dan tiap pihak dibatasi panjangnya dan menolak karakter kontrol", () => {
+  const d = dokumen("d02")
+  const galat = (ubah: Partial<MetadataMentah>) => {
+    const hasil = validasiMetadata({ ...mentahDokumen(d, ""), ...ubah }, [])
+    assert.ok(!hasil.ok, JSON.stringify(ubah))
+    return hasil.galat
+  }
+  const tepat = validasiMetadata(
+    {
+      ...mentahDokumen(d, ""),
+      nomor: "n".repeat(BATAS_METADATA.nomor),
+      pihak: Array.from({ length: BATAS_METADATA.jumlahPihak }, () => "p".repeat(BATAS_METADATA.pihak)).join(", "),
+    },
+    [],
+  )
+  assert.ok(tepat.ok)
+
+  assert.match(galat({ nomor: "n".repeat(BATAS_METADATA.nomor + 1) }).nomor ?? "", /maksimal 60/)
+  assert.match(galat({ nomor: "n".repeat(100_000) }).nomor ?? "", /maksimal 60/)
+  assert.match(galat({ pihak: "p".repeat(BATAS_METADATA.pihak + 1) }).pihak ?? "", /maksimal 80/)
+  assert.match(galat({ pihak: `ok, ${"p".repeat(100_002)}` }).pihak ?? "", /maksimal 80/)
+  assert.match(
+    galat({ pihak: Array.from({ length: BATAS_METADATA.jumlahPihak + 1 }, (_, i) => `p${i}`).join(", ") }).pihak ?? "",
+    /maksimal 20 butir/,
+  )
+  for (const sisip of ["\u0000", "\t", "\u007f", "\u0085"]) {
+    assert.match(galat({ nomor: `a${sisip}b` }).nomor ?? "", /karakter kontrol/, JSON.stringify(sisip))
+    assert.match(galat({ pihak: `Holding, a${sisip}b` }).pihak ?? "", /karakter kontrol/, JSON.stringify(sisip))
+    if (sisip !== "\t") {
+      assert.match(galat({ judul: `a${sisip}b` }).judul ?? "", /karakter kontrol/, JSON.stringify(sisip))
+    }
+  }
+  assert.deepEqual(Object.keys(galat({ nomor: "x".repeat(61), pihak: "y".repeat(81), judul: "" })).sort(), [
+    "judul",
+    "nomor",
+    "pihak",
+  ])
+})
+
+test("tulisCatatan menolak isi dengan CR atau ruang kosong di tepi tanpa menulis berkas", () => {
+  const catatan = sahkan(mentahCatatan)
+  for (const isi of ["a\rb", "a\r\nb", " isi", "isi ", "isi\n", "\nisi", "\tisi"]) {
+    const hasil = tulisCatatan({ ...catatan, isi })
+    assert.ok(!hasil.ok, JSON.stringify(isi))
+    assert.match(hasil.galat.isi ?? "", /baris baru biasa/, JSON.stringify(isi))
+    assert.ok(!("teks" in hasil))
+  }
+  assert.ok(tulisCatatan({ ...catatan, isi: "a\nb" }).ok)
+})
+
+const dengan = (isiFrontMatter: string) =>
+  `---\njudul: Lama\ntanggal: 2026-11-01\nkeputusan: Lama\n${isiFrontMatter}---\n\nisi lama\n`
+
+const simpanDari = async (isi: string, ubah: Partial<CatatanMentah>) => {
+  const path = "knowledge/mom/lama.md"
+  return simpanCatatan(
+    [{ id: "n01", path, isi, sha256: await sha256Hex(isi) }],
+    [{ path, isi }],
+    dariBerkas(isi, ubah),
+    "n01",
+  )
+}
+
+test("sunting catatan: baris lanjutan milik kunci yang dikenal menolak penyuntingan, tidak dipindah ke kunci lain", async () => {
+  for (const isi of [
+    dengan("sumber:\n  - d01\n  - a02\n"),
+    dengan("sumber: d01\n  - a02\n"),
+    dengan("alasan: satu\n  lanjutan alasan\n"),
+  ]) {
+    const hasil = await simpanDari(isi, { judul: "Baru" })
+    assert.ok(!hasil.ok && hasil.alasan === "tidak-terbaca", isi)
+    assert.equal(hasil.path, "knowledge/mom/lama.md")
+    assert.match(hasil.pesan, /baris lanjutan di bawah “(sumber|alasan)”/i)
+  }
+})
+
+test("sunting catatan: baris lanjutan milik kunci lain tetap menempel pada kuncinya", async () => {
+  const isi = dengan("tags:\n  - mom\n  - holding\nsumber: d01\n# komentar\naliases: [x]\n")
+  const hasil = await simpanDari(isi, { judul: "Baru" })
+  assert.ok(hasil.ok)
+  assert.equal(
+    hasil.indeks[0]!.isi,
+    "---\njudul: Baru\ntanggal: 2026-11-01\nkeputusan: Lama\nsumber: d01\ntags:\n  - mom\n  - holding\n# komentar\naliases: [x]\n---\n\nisi lama\n",
+  )
+})
+
+test("sunting catatan: butir daftar bertitik dua di bawah kunci yang dikenal menolak penyuntingan, di bawah kunci lain tetap menempel", async () => {
+  for (const isi of [
+    dengan("sumber:\n  - https://contoh.example/a\n  - d01\n"),
+    dengan("sumber:\n- d01: lampiran\n"),
+    dengan("alasan: satu\n  rinci: dua\n"),
+  ]) {
+    const hasil = await simpanDari(isi, { judul: "Baru" })
+    assert.ok(!hasil.ok && hasil.alasan === "tidak-terbaca", isi)
+  }
+  const aman = await simpanDari(dengan("tags:\n  - mom: a\n  - b\nsumber: d01\nmeta:\n  lain: x\n"), { judul: "Baru" })
+  assert.ok(aman.ok)
+  assert.equal(
+    aman.indeks[0]!.isi,
+    "---\njudul: Baru\ntanggal: 2026-11-01\nkeputusan: Lama\nsumber: d01\ntags:\n  - mom: a\n  - b\nmeta:\n  lain: x\n---\n\nisi lama\n",
+  )
+})
+
+test("sunting catatan: baris lanjutan bernama seperti kunci formulir di bawah kunci lain menolak penyuntingan, sebelum atau sesudah kunci aslinya", async () => {
+  const sesudah = (kunci: string, nilai: string) => dengan(`meta:\n  ${kunci}: ${nilai}\n`)
+  const sebelum = (kunci: string, nilai: string) =>
+    `---\nmeta:\n  ${kunci}: ${nilai}\njudul: Lama\ntanggal: 2026-11-01\nkeputusan: Lama\n---\n\nisi lama\n`
+  for (const [kunci, nilai] of [
+    ["judul", "Lain"],
+    ["tanggal", "2026-11-02"],
+    ["keputusan", "Lain"],
+    ["alasan", "Lain"],
+    ["pic", "laksmi"],
+    ["sumber", "d01"],
+  ] as const) {
+    for (const isi of [sesudah(kunci, nilai), sebelum(kunci, nilai)]) {
+      const cek = periksaBisaDisunting(isi)
+      assert.ok(!cek.ok, isi)
+      assert.match(cek.pesan, /baris lanjutan di bawah “meta”/i, isi)
+      const hasil = await simpanDari(isi, { judul: "Baru" })
+      assert.ok(!hasil.ok && hasil.alasan === "tidak-terbaca", isi)
+    }
+  }
+  const huruf = periksaBisaDisunting(dengan("meta:\n  Judul : Lain\n"))
+  assert.ok(!huruf.ok)
+  assert.match(huruf.pesan, /“meta”/)
+  assert.ok(periksaBisaDisunting(dengan("meta:\n  lain: x\n")).ok)
+})
+
+test("uraiCatatan: baris berindentasi di bawah kunci lain bukan bidang catatan, sebelum atau sesudah kunci aslinya", () => {
+  const bungkus = (frontMatter: string) => `---\n${frontMatter}---\n\nisi\n`
+  const dasar = "tanggal: 2026-11-01\nkeputusan: Asli\n"
+  for (const [kunci, nilai] of [
+    ["judul", "Lain"],
+    ["tanggal", "2026-11-02"],
+    ["keputusan", "Lain"],
+    ["alasan", "Lain"],
+    ["pic", "laksmi"],
+    ["sumber", "d01"],
+  ] as const) {
+    for (const indentasi of ["  ", "\t", " "]) {
+      const sesudah = uraiCatatan(bungkus(`judul: A\n${dasar}meta:\n${indentasi}${kunci}: ${nilai}\n`))
+      const sebelum = uraiCatatan(bungkus(`meta:\n${indentasi}${kunci}: ${nilai}\njudul: A\n${dasar}`))
+      for (const hasil of [sesudah, sebelum]) {
+        assert.ok(hasil.ok, kunci)
+        assert.deepEqual(
+          { judul: hasil.catatan.judul, tanggal: hasil.catatan.tanggal, keputusan: hasil.catatan.keputusan },
+          { judul: "A", tanggal: "2026-11-01", keputusan: "Asli" },
+          kunci,
+        )
+        assert.equal(hasil.catatan.alasan, "", kunci)
+        assert.equal(hasil.catatan.pic, "", kunci)
+        assert.deepEqual(hasil.catatan.sumber, [], kunci)
+      }
+    }
+  }
+  const tanpaJudulAsli = uraiCatatan(bungkus(`meta:\n  judul: Lain\n${dasar}`))
+  assert.ok(!tanpaJudulAsli.ok && /Judul belum diisi/.test(tanpaJudulAsli.alasan))
+})
+
+test("periksaBisaDisunting: pemetaan bersusun yang membentang beberapa baris ditolak, yang utuh tetap menempel", async () => {
+  const sebelum = (alir: string) =>
+    `---\n${alir}judul: Lama\ntanggal: 2026-11-01\nkeputusan: Lama\n---\n\nisi lama\n`
+  for (const isi of [
+    dengan("meta: {\njudul: Lain }\n"),
+    dengan("meta: {\n  a: 1,\njudul: Lain }\n"),
+    dengan("meta: [a,\nsumber: d01]\n"),
+    dengan("meta: {a: {b: 1,\nkeputusan: Lain }}\n"),
+    sebelum("meta: {\njudul: Lain }\n"),
+    sebelum("meta: {\ntanggal: 2026-11-02 }\n"),
+  ]) {
+    const cek = periksaBisaDisunting(isi)
+    assert.ok(!cek.ok, isi)
+    assert.match(cek.pesan, /baris lanjutan di bawah “meta”/i, isi)
+    const hasil = await simpanDari(isi, { judul: "Baru" })
+    assert.ok(!hasil.ok && hasil.alasan === "tidak-terbaca", isi)
+  }
+  assert.deepEqual(periksaBisaDisunting(dengan("meta: {a: 1}\n")), { ok: true, baris: ["meta: {a: 1}"] })
+  assert.deepEqual(periksaBisaDisunting(dengan('meta: "{ judul: x"\n')), { ok: true, baris: ['meta: "{ judul: x"'] })
+  const utuh = await simpanDari(dengan("tags: [a,\n  b]\nsumber: d01\nmeta: {\n  c: 1 }\n"), { judul: "Baru" })
+  assert.ok(utuh.ok)
+  assert.equal(
+    utuh.indeks[0]!.isi,
+    "---\njudul: Baru\ntanggal: 2026-11-01\nkeputusan: Lama\nsumber: d01\ntags: [a,\n  b]\nmeta: {\n  c: 1 }\n---\n\nisi lama\n",
+  )
+})
+
+test("catatanSama: tanpa ubahan dan hanya spasi sama, perubahan nyata atau isian tak sah berbeda", () => {
+  const dasar = mentahDariCatatan(urai(catatanTerindeks[1]!.isi))
+  assert.ok(catatanSama(dasar, dasar))
+  assert.ok(
+    catatanSama(dasar, {
+      ...dasar,
+      judul: `  ${dasar.judul} `,
+      keputusan: `${dasar.keputusan}\t`,
+      alasan: ` ${dasar.alasan}`,
+      pic: `${dasar.pic}  `,
+      sumber: dasar.sumber.replace(/, /g, " ;  "),
+      isi: `\n${dasar.isi.replace(/\n/g, "\r\n")}\n\n`,
+    }),
+  )
+  const berubah: Partial<CatatanMentah>[] = [
+    { judul: `${dasar.judul} 2` },
+    { tanggal: "2026-11-28" },
+    { keputusan: `${dasar.keputusan}.` },
+    { alasan: "" },
+    { pic: "" },
+    { sumber: "d01" },
+    { sumber: `${dasar.sumber}, d01` },
+    { isi: `${dasar.isi}\n\ntambahan` },
+  ]
+  for (const ubah of berubah) {
+    assert.ok(!catatanSama(dasar, { ...dasar, ...ubah }), JSON.stringify(ubah))
+  }
+  assert.ok(!catatanSama(dasar, { ...dasar, judul: "  " }))
+  assert.ok(!catatanSama(dasar, { ...dasar, tanggal: "" }))
+  assert.ok(!catatanSama({ ...dasar, judul: "" }, dasar))
+  const diubahLaluKembali = { ...dasar, alasan: "sementara" }
+  assert.ok(!catatanSama(dasar, diubahLaluKembali))
+  assert.ok(catatanSama(dasar, { ...diubahLaluKembali, alasan: dasar.alasan }))
+})
+
+test("metadataSama: hasil yang sama dengan dokumen tidak berubah, spasi dan urutan relasi saja sama, perubahan nyata berbeda", () => {
+  const d = dokumen("d02")
+  const awal = relasiActionAwal(d.actionIds, daftarApi)
+  const nilaiDari = (
+    ubah: Partial<MetadataMentah> = {},
+    dilepas: readonly string[] = [],
+    mentah = { ...mentahDokumen(d, awal.teks), ...ubah },
+  ) => {
+    const hasil = validasiMetadata(
+      mentah,
+      daftarApi,
+      { actionIds: d.actionIds.filter((id) => !dilepas.includes(id)), rapatIds: d.rapatIds },
+    )
+    assert.ok(hasil.ok, JSON.stringify(hasil))
+    return hasil.nilai
+  }
+
+  assert.ok(metadataSama(d, nilaiDari()))
+  assert.ok(
+    metadataSama(
+      d,
+      nilaiDari({
+        judul: `  ${d.judul.replace(/ /g, "   ")}  `,
+        nomor: ` ${d.nomor} `,
+        pihak: ` ${d.pihak.join(" ;  ")} ,`,
+        actionKeys: ` ${awal.teks.replace(", ", " ;  ")} `,
+      }),
+    ),
+  )
+  assert.ok(metadataSama(d, nilaiDari({ actionKeys: "SNJ-305, ATL-118" })))
+  const berubah: Partial<MetadataMentah>[] = [
+    { judul: `${d.judul} 2` },
+    { kategori: "laporan" },
+    { nomor: "" },
+    { nomor: "NOMOR-BARU" },
+    { tanggal: "2026-11-28" },
+    { pihak: `${d.pihak.join(", ")}, Pihak Baru` },
+    { pihak: "" },
+    { projectId: "atlas" },
+    { picId: null },
+    { rapatId: "m1" },
+    { rapatId: null },
+    { actionKeys: "ATL-118" },
+    { actionKeys: `${awal.teks}, LTR-210` },
+  ]
+  for (const ubah of berubah) {
+    assert.ok(!metadataSama(d, nilaiDari(ubah)), JSON.stringify(ubah))
+  }
+
+  const dTakDikenal = { ...d, actionIds: ["a01", "a99", "a14"] }
+  const awalTakDikenal = relasiActionAwal(dTakDikenal.actionIds, daftarApi)
+  assert.deepEqual(awalTakDikenal.takDikenal, ["a99"])
+  const hasilTakDikenal = (dilepas: readonly string[]) => {
+    const hasil = validasiMetadata(
+      mentahDokumen(dTakDikenal, awalTakDikenal.teks),
+      daftarApi,
+      { actionIds: dTakDikenal.actionIds.filter((id) => !dilepas.includes(id)), rapatIds: dTakDikenal.rapatIds },
+    )
+    assert.ok(hasil.ok)
+    return hasil.nilai
+  }
+  assert.ok(metadataSama(dTakDikenal, hasilTakDikenal([])))
+  assert.ok(!metadataSama(dTakDikenal, hasilTakDikenal(["a99"])))
+})
+
+test("periksaBisaDisunting: file yang bisa ditulis ulang lolos, yang tak terbaca atau punya baris lanjutan ditolak dengan alasan sebelum diisi", () => {
+  const sah = periksaBisaDisunting(dengan("tags:\n  - mom\nsumber: d01\n"))
+  assert.deepEqual(sah, { ok: true, baris: ["tags:", "  - mom"] })
+  const lanjutan = periksaBisaDisunting(dengan("sumber:\n  - d01\n  - a02\n"))
+  assert.ok(!lanjutan.ok)
+  assert.match(lanjutan.pesan, /baris lanjutan di bawah “sumber”/i)
+  const rusak = periksaBisaDisunting("# Hanya isi")
+  assert.ok(!rusak.ok)
+  assert.match(rusak.pesan, /Front matter/)
+  for (const c of catatanTerindeks) {
+    const hasil = periksaBisaDisunting(c.isi)
+    assert.equal(hasil.ok, uraiCatatan(c.isi).ok, c.id)
+  }
+})
+
+test("catatan: berkas yang ditulis berakhir dengan satu baris baru dan menyimpan tanpa ubahan tidak mengubah checksum berkas vault", async () => {
+  const catatan = sahkan(mentahCatatan)
+  assert.ok(tulis(catatan).endsWith("- satu\n") && !tulis(catatan).endsWith("\n\n"))
+  assert.ok(tulis({ ...catatan, isi: "" }).endsWith("---\n"))
+  for (const c of catatanTerindeks) {
+    const dibaca = uraiCatatan(c.isi)
+    if (!dibaca.ok) continue
+    assert.ok(c.isi.endsWith("\n") && !dibaca.catatan.isi.endsWith("\n"), c.id)
+    const diDisk = catatanTerindeks.map((x) => ({ path: x.path, isi: x.isi }))
+    const hasil = await simpanCatatan(catatanTerindeks, diDisk, dibaca.catatan, c.id)
+    assert.ok(hasil.ok, c.id)
+    const tanpaBarisKosong = (teks: string) => teks.replace(/^(---\n[\s\S]*?\n---\n)\n/, "$1")
+    const ditulis = hasil.indeks.find((x) => x.id === c.id)!.isi
+    assert.equal(tanpaBarisKosong(ditulis), tanpaBarisKosong(c.isi), c.id)
+    assert.ok(ditulis.endsWith("\n"), c.id)
+  }
+  const kanonik = "---\njudul: Kanonik\ntanggal: 2026-11-01\nkeputusan: K\n---\n\nisi\n"
+  const path = "knowledge/mom/kanonik.md"
+  const sama = await simpanCatatan(
+    [{ id: "n01", path, isi: kanonik, sha256: await sha256Hex(kanonik) }],
+    [{ path, isi: kanonik }],
+    dariBerkas(kanonik),
+    "n01",
+  )
+  assert.ok(sama.ok)
+  assert.equal(sama.indeks[0]!.isi, kanonik)
+  assert.equal(sama.sha256, await sha256Hex(kanonik))
+})
+
+test("selaraskanIsian: bidang yang tidak diubah ikut versi folder, bidang yang diubah tetap dan dicatat", () => {
+  const lama = mentahDariCatatan(urai(catatanTerindeks[1]!.isi))
+  const baru = mentahDariCatatan(urai(berkasVaultDiDisk.find((b) => b.path === PATH_N02)!.isi))
+  assert.notEqual(lama.keputusan, baru.keputusan)
+
+  const diubah = { ...lama, alasan: "Alasan ketikan pengguna" }
+  const hasil = selaraskanIsian(diubah, lama, baru)
+  assert.deepEqual(hasil.nilai, { ...baru, alasan: "Alasan ketikan pengguna" })
+  assert.deepEqual(hasil.menggantikan, ["alasan"])
+
+  const samaDenganFolder = selaraskanIsian({ ...lama, keputusan: ` ${baru.keputusan} ` }, lama, baru)
+  assert.deepEqual(samaDenganFolder.menggantikan, [])
+  assert.equal(samaDenganFolder.nilai.keputusan, ` ${baru.keputusan} `)
+
+  const tanpaUbah = selaraskanIsian(lama, lama, baru)
+  assert.deepEqual(tanpaUbah, { nilai: baru, menggantikan: [] })
+
+  const hanyaJudul = selaraskanIsian({ ...lama, judul: "Judul baru dari aplikasi" }, lama, baru)
+  assert.deepEqual(hanyaJudul, { nilai: { ...baru, judul: "Judul baru dari aplikasi" }, menggantikan: [] })
+})
+
+test("sunting catatan: setelah memilih versi di folder, isian yang diselaraskan tidak menimpa perubahan eksternal", async () => {
+  const indeks = [...catatanTerindeks]
+  const disk = [...berkasVaultDiDisk]
+  const dasarLama = mentahDariCatatan(urai(indeks[1]!.isi))
+  const diketik = { ...dasarLama, alasan: "Alasan ketikan pengguna" }
+  const blok = await simpanCatatan(indeks, disk, sahkan(diketik), "n02")
+  assert.ok(!blok.ok && blok.alasan === "konflik")
+
+  const dariFolder = selesaikanKonflik(indeks, disk, PATH_N02, "pakai-folder", blok.sha256Disk)
+  const dasarBaru = mentahDariCatatan(urai(dariFolder.indeks[1]!.isi))
+  const selaras = selaraskanIsian(diketik, dasarLama, dasarBaru)
+  const hasil = await simpanCatatan(dariFolder.indeks, dariFolder.disk, sahkan(selaras.nilai), "n02")
+  assert.ok(hasil.ok)
+  const tertulis = urai(hasil.disk.find((b) => b.path === PATH_N02)!.isi)
+  const dariDisk = urai(berkasVaultDiDisk.find((b) => b.path === PATH_N02)!.isi)
+  assert.equal(tertulis.alasan, "Alasan ketikan pengguna")
+  assert.equal(tertulis.keputusan, dariDisk.keputusan)
+  assert.equal(tertulis.isi.trim(), dariDisk.isi.trim())
 })

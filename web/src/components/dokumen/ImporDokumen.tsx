@@ -9,7 +9,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { actions } from "@/fixtures/actions"
 import type { Dokumen } from "@/fixtures/documents"
 import {
   buatDokumen,
@@ -24,9 +23,8 @@ import {
   type MetadataMentah,
 } from "@/lib/dokumen"
 import { jenisDariNamaFile } from "@/lib/viewer"
+import { daftarAction, setelahFokusPindah, type AksiData } from "./bersama"
 import { FormMetadata, type GalatMetadata } from "./FormMetadata"
-
-const kunciAction = actions.map((a) => ({ id: a.id, key: a.key }))
 
 const labelJenis = {
   pdf: "PDF",
@@ -53,6 +51,7 @@ interface Props {
   daftar: readonly Dokumen[]
   hariIni: string
   sekarang: string
+  action: AksiData
   saatKotor: (kotor: boolean) => void
   saatBatal: () => void
   saatBukaDokumen: (id: string) => void
@@ -72,6 +71,7 @@ export function ImporDokumen({
   daftar,
   hariIni,
   sekarang,
+  action,
   saatKotor,
   saatBatal,
   saatBukaDokumen,
@@ -96,6 +96,7 @@ export function ImporDokumen({
   const dipakaiRef = React.useRef(false)
   const urutanRef = React.useRef(0)
   const radioId = React.useId()
+  const kunciAction = daftarAction(action) ?? []
 
   const adaYangDibuang = tahap.jenis === "siap" && tahap.hasil.jenis !== "duplikat"
   React.useEffect(() => saatKotor(adaYangDibuang), [adaYangDibuang, saatKotor])
@@ -145,12 +146,14 @@ export function ImporDokumen({
 
   const periksaBidang = (bidang: BidangMetadata) => {
     const hasil = validasiMetadata(nilai, kunciAction)
-    setGalat((lama) => ({ ...lama, [bidang]: hasil.ok ? undefined : hasil.galat[bidang] }))
+    setelahFokusPindah(() =>
+      setGalat((lama) => ({ ...lama, [bidang]: hasil.ok ? undefined : hasil.galat[bidang] })),
+    )
   }
 
   const kirim = (event: React.SubmitEvent) => {
     event.preventDefault()
-    if (tahap.jenis !== "siap" || tahap.hasil.jenis === "duplikat") return
+    if (dipakaiRef.current || tahap.jenis !== "siap" || tahap.hasil.jenis === "duplikat") return
     const { berkas, hasil } = tahap
 
     if (hasil.jenis === "nama-sama" && pilihan === "versi-baru") {
@@ -338,6 +341,7 @@ export function ImporDokumen({
               <FormMetadata
                 nilai={nilai}
                 galat={galat}
+                action={action}
                 saatUbah={(p) => setNilai((lama) => ({ ...lama, ...p }))}
                 saatBlur={periksaBidang}
               />

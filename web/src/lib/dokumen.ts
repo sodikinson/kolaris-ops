@@ -180,31 +180,76 @@ export interface NilaiMetadata {
 
 export const BATAS_JUDUL = 120
 
+export const BATAS_METADATA = { nomor: 60, pihak: 80, jumlahPihak: 20 } as const
+
+const POLA_KONTROL = /[\p{Cc}\u2028\u2029]/u
+
+interface KunciAmbigu {
+  kunci: string
+  kandidat: readonly { id: string; judul?: string }[]
+}
+
 export function petakanKunciAction(
   teks: string,
-  daftar: readonly { id: string; key: string }[],
-): { ids: string[]; tidakDikenal: string[] } {
-  const kunci = Array.from(
-    new Set(
-      teks
-        .split(/[\s,;]+/)
-        .map((k) => k.trim().toUpperCase())
-        .filter((k) => k !== ""),
-    ),
+  daftar: readonly { id: string; key: string; judul?: string }[],
+  awal: readonly string[] = [],
+): { ids: string[]; tidakDikenal: string[]; ambigu: KunciAmbigu[] } {
+  const token = teks.split(/[\s,;]+/).map((s) => s.toUpperCase()).filter((s) => s !== "")
+  const cocokKunci = (k: string) => daftar.filter((a) => a.key.toUpperCase() === k)
+  const cocokId = (k: string) => daftar.find((a) => a.id.toUpperCase() === k)
+  const eksplisit = new Set(
+    token.flatMap((k) => (cocokKunci(k).length > 0 ? [] : (cocokId(k)?.id ?? []))),
   )
   const ids: string[] = []
   const tidakDikenal: string[] = []
-  for (const k of kunci) {
-    const action = daftar.find((a) => a.key.toUpperCase() === k)
-    if (action) ids.push(action.id)
-    else tidakDikenal.push(k)
+  const perKunci = new Map<string, string[]>()
+  for (const k of token) {
+    const cocok = cocokKunci(k)
+    if (cocok.length === 0) {
+      const id = cocokId(k)?.id
+      if (id === undefined) {
+        if (!tidakDikenal.includes(k)) tidakDikenal.push(k)
+      } else if (!ids.includes(id)) ids.push(id)
+      continue
+    }
+    const sisa = cocok.filter((a) => !ids.includes(a.id) && !eksplisit.has(a.id))
+    const tersimpan = awal.find((id) => sisa.some((a) => a.id === id))
+    const pilih = tersimpan ?? sisa[0]?.id
+    if (pilih === undefined) continue
+    ids.push(pilih)
+    perKunci.set(k, [...(perKunci.get(k) ?? []), pilih])
   }
-  return { ids, tidakDikenal }
+  const ambigu: KunciAmbigu[] = []
+  for (const [kunci, dipilih] of perKunci) {
+    const kandidat = cocokKunci(kunci).filter((a) => !eksplisit.has(a.id))
+    if (dipilih.length >= kandidat.length) continue
+    const tersimpan = awal.filter((id) => kandidat.some((a) => a.id === id))
+    if (dipilih.length === tersimpan.length && dipilih.every((id) => tersimpan.includes(id))) continue
+    ambigu.push({ kunci, kandidat })
+  }
+  return { ids, tidakDikenal, ambigu }
+}
+
+function galatPihak(pihak: readonly string[]): string | undefined {
+  if (pihak.length > BATAS_METADATA.jumlahPihak) {
+    return `Pihak terkait maksimal ${BATAS_METADATA.jumlahPihak} butir.`
+  }
+  if (pihak.some((p) => p.length > BATAS_METADATA.pihak)) {
+    return `Tiap pihak maksimal ${BATAS_METADATA.pihak} karakter.`
+  }
+  if (pihak.some((p) => POLA_KONTROL.test(p))) {
+    return "Pihak terkait tidak boleh memuat karakter kontrol."
+  }
+  return undefined
 }
 
 export function validasiMetadata(
   mentah: MetadataMentah,
-  actions: readonly { id: string; key: string }[],
+  actions: readonly { id: string; key: string; judul?: string }[],
+  awal: { actionIds: readonly string[]; rapatIds: readonly string[] } = {
+    actionIds: [],
+    rapatIds: [],
+  },
 ):
   | { ok: true; nilai: NilaiMetadata }
   | { ok: false; galat: Partial<Record<BidangMetadata, string>> } {
@@ -213,16 +258,36 @@ export function validasiMetadata(
   if (judul === "") galat.judul = "Judul wajib diisi."
   else if (judul.length > BATAS_JUDUL) {
     galat.judul = `Judul maksimal ${BATAS_JUDUL} karakter.`
+  } else if (POLA_KONTROL.test(judul)) {
+    galat.judul = "Judul tidak boleh memuat karakter kontrol."
   }
+  const nomor = mentah.nomor.trim()
+  if (nomor.length > BATAS_METADATA.nomor) {
+    galat.nomor = `Nomor dokumen maksimal ${BATAS_METADATA.nomor} karakter.`
+  } else if (POLA_KONTROL.test(nomor)) {
+    galat.nomor = "Nomor dokumen tidak boleh memuat karakter kontrol."
+  }
+  const pihak = mentah.pihak
+    .split(/[,;]+/)
+    .map((p) => p.trim())
+    .filter((p) => p !== "")
+  const galatDaftarPihak = galatPihak(pihak)
+  if (galatDaftarPihak) galat.pihak = galatDaftarPihak
   const tanggal = parseTanggalInput(mentah.tanggal)
   if (tanggal === null) galat.tanggal = "Tanggal dokumen wajib diisi dengan tanggal yang valid."
-  const kunci = petakanKunciAction(mentah.actionKeys, actions)
-  if (kunci.tidakDikenal.length > 0) {
-    galat.action = `Kunci tidak dikenal: ${kunci.tidakDikenal.join(", ")}. Periksa di Action Tracker.`
-  }
+  const kunci = petakanKunciAction(mentah.actionKeys, actions, awal.actionIds)
+  const galatAction = [
+    ...(kunci.tidakDikenal.length > 0
+      ? [`Kunci tidak dikenal: ${kunci.tidakDikenal.join(", ")}. Periksa di Action Tracker.`]
+      : []),
+    ...kunci.ambigu.map(
+      ({ kunci: k, kandidat }) =>
+        `Kunci ${k} dipakai beberapa action: ${kandidat.map((a) => (a.judul ? `${a.id} “${a.judul}”` : a.id)).join(", ")}. Tulis id action (mis. ${kandidat[0]!.id}) untuk memilih.`,
+    ),
+  ].join(" ")
+  if (galatAction !== "") galat.action = galatAction
   if (Object.keys(galat).length > 0 || tanggal === null) return { ok: false, galat }
 
-  const nomor = mentah.nomor.trim()
   return {
     ok: true,
     nilai: {
@@ -230,16 +295,63 @@ export function validasiMetadata(
       kategori: mentah.kategori,
       nomor: nomor === "" ? null : nomor,
       tanggal,
-      pihak: mentah.pihak
-        .split(/[,;]+/)
-        .map((p) => p.trim())
-        .filter((p) => p !== ""),
+      pihak,
       projectId: mentah.projectId,
       picId: mentah.picId,
-      rapatIds: mentah.rapatId ? [mentah.rapatId] : [],
-      actionIds: kunci.ids,
+      rapatIds: [
+        ...(mentah.rapatId ? [mentah.rapatId] : []),
+        ...awal.rapatIds.slice(1).filter((id) => id !== mentah.rapatId),
+      ],
+      actionIds: [
+        ...kunci.ids,
+        ...awal.actionIds.filter((id) => !actions.some((a) => a.id === id)),
+      ],
     },
   }
+}
+
+export function relasiActionAwal(
+  ids: readonly string[],
+  daftar: readonly { id: string; key: string }[] | null,
+): { teks: string; dipertahankan: string[]; takDikenal: string[] } {
+  if (daftar === null) return { teks: "", dipertahankan: [...ids], takDikenal: [] }
+  return {
+    teks: ids.flatMap((id) => daftar.find((a) => a.id === id)?.key ?? []).join(", "),
+    dipertahankan: [],
+    takDikenal: ids.filter((id) => !daftar.some((a) => a.id === id)),
+  }
+}
+
+export function ubahMetadata(dokumen: Dokumen, nilai: NilaiMetadata): Dokumen {
+  return {
+    ...dokumen,
+    judul: nilai.judul,
+    kategori: nilai.kategori,
+    nomor: nilai.nomor,
+    tanggal: nilai.tanggal,
+    pihak: nilai.pihak,
+    projectId: nilai.projectId,
+    picId: nilai.picId,
+    rapatIds: nilai.rapatIds,
+    actionIds: nilai.actionIds,
+  }
+}
+
+export function metadataSama(dokumen: Dokumen, nilai: NilaiMetadata): boolean {
+  const urutanSama = (a: readonly string[], b: readonly string[]) =>
+    a.length === b.length && a.every((butir, i) => butir === b[i])
+  return (
+    dokumen.judul === nilai.judul &&
+    dokumen.kategori === nilai.kategori &&
+    dokumen.nomor === nilai.nomor &&
+    dokumen.tanggal === nilai.tanggal &&
+    dokumen.projectId === nilai.projectId &&
+    dokumen.picId === nilai.picId &&
+    urutanSama(dokumen.pihak, nilai.pihak) &&
+    urutanSama(dokumen.rapatIds, nilai.rapatIds) &&
+    dokumen.actionIds.length === nilai.actionIds.length &&
+    dokumen.actionIds.every((id) => nilai.actionIds.includes(id))
+  )
 }
 
 export function buatDokumen(
@@ -394,13 +506,13 @@ export function uraiCatatan(isiBerkas: string): HasilUrai {
   const medan: Record<string, string> = {}
   for (const baris of teks.slice(4, akhir).split("\n")) {
     const titik = baris.indexOf(":")
-    if (titik <= 0) continue
+    if (titik <= 0 || /^\s/.test(baris)) continue
     medan[baris.slice(0, titik).trim().toLowerCase()] = baris
       .slice(titik + 1)
       .trim()
   }
   const sisa = teks.slice(akhir + 4)
-  const isi = sisa.replace(/^[^\n]*\n?/, "").replace(/^\n+/, "")
+  const isi = sisa.replace(/^[^\n]*\n?/, "").replace(/^\n+/, "").replace(/\n$/, "")
 
   const judul = medan.judul ?? ""
   const keputusan = medan.keputusan ?? ""
@@ -679,6 +791,308 @@ export function bedaBaris(lama: string, baru: string): BarisBeda[] {
   while (i < a.length) hasil.push({ jenis: "hapus", teks: a[i++]! })
   while (j < b.length) hasil.push({ jenis: "tambah", teks: b[j++]! })
   return hasil
+}
+
+export const BATAS_CATATAN = {
+  judul: BATAS_JUDUL,
+  keputusan: 300,
+  alasan: 500,
+  pic: 60,
+  sumber: 80,
+  jumlahSumber: 20,
+  isi: 20_000,
+} as const
+
+export const FOLDER_CATATAN = "knowledge/keputusan"
+
+const KUNCI_CATATAN = ["judul", "tanggal", "keputusan", "alasan", "pic", "sumber"]
+
+export interface CatatanMentah {
+  judul: string
+  tanggal: string
+  keputusan: string
+  alasan: string
+  pic: string
+  sumber: string
+  isi: string
+}
+
+export type GalatCatatan = Partial<Record<BidangCatatan, string>>
+
+function galatBaris(
+  nilai: string,
+  label: string,
+  batas: number,
+  wajib: boolean,
+): string | undefined {
+  if (POLA_KONTROL.test(nilai)) {
+    return `${label} harus satu baris, tanpa baris baru atau karakter kontrol.`
+  }
+  if (nilai !== nilai.trim()) return `${label} tidak boleh diawali atau diakhiri spasi.`
+  if (wajib && nilai === "") return `${label} wajib diisi.`
+  if (nilai.length > batas) return `${label} maksimal ${formatAngka(batas)} karakter.`
+  return undefined
+}
+
+function galatSumber(sumber: readonly string[]): string | undefined {
+  if (sumber.length > BATAS_CATATAN.jumlahSumber) {
+    return `Sumber maksimal ${BATAS_CATATAN.jumlahSumber} butir.`
+  }
+  const terlihat = new Set<string>()
+  for (const butir of sumber) {
+    if (/[,;]/.test(butir)) {
+      return `Sumber “${butir}” tidak boleh memuat koma atau titik koma; keduanya memisahkan butir.`
+    }
+    const galat = galatBaris(butir, "Sumber", BATAS_CATATAN.sumber, true)
+    if (galat) return galat
+    if (terlihat.has(butir)) return `Sumber “${butir}” ditulis dua kali.`
+    terlihat.add(butir)
+  }
+  return undefined
+}
+
+export function tulisCatatan(
+  catatan: CatatanUrai,
+  barisLain: readonly string[] = [],
+): { ok: true; teks: string } | { ok: false; galat: GalatCatatan } {
+  const galat: GalatCatatan = {}
+  const tulis = (bidang: BidangCatatan, pesan: string | undefined) => {
+    if (pesan) galat[bidang] = pesan
+  }
+  tulis("judul", galatBaris(catatan.judul, "Judul", BATAS_CATATAN.judul, true))
+  tulis(
+    "tanggal",
+    parseTanggalInput(catatan.tanggal) === null
+      ? "Tanggal catatan wajib diisi dengan tanggal yang valid."
+      : undefined,
+  )
+  tulis("keputusan", galatBaris(catatan.keputusan, "Keputusan", BATAS_CATATAN.keputusan, true))
+  tulis("alasan", galatBaris(catatan.alasan, "Alasan", BATAS_CATATAN.alasan, false))
+  tulis("pic", galatBaris(catatan.pic, "PIC", BATAS_CATATAN.pic, false))
+  tulis("sumber", galatSumber(catatan.sumber))
+  tulis(
+    "isi",
+    catatan.isi.includes("\r") || catatan.isi !== catatan.isi.trim()
+      ? "Isi harus memakai baris baru biasa dan tidak diawali atau diakhiri ruang kosong."
+      : catatan.isi.length > BATAS_CATATAN.isi
+        ? `Isi maksimal ${formatAngka(BATAS_CATATAN.isi)} karakter.`
+        : undefined,
+  )
+  if (Object.keys(galat).length > 0) return { ok: false, galat }
+
+  const frontMatter = [
+    "---",
+    `judul: ${catatan.judul}`,
+    `tanggal: ${catatan.tanggal}`,
+    `keputusan: ${catatan.keputusan}`,
+    ...(catatan.alasan === "" ? [] : [`alasan: ${catatan.alasan}`]),
+    ...(catatan.pic === "" ? [] : [`pic: ${catatan.pic}`]),
+    ...(catatan.sumber.length === 0 ? [] : [`sumber: ${catatan.sumber.join(", ")}`]),
+    ...barisLain,
+    "---",
+  ].join("\n")
+  return {
+    ok: true,
+    teks: catatan.isi === "" ? `${frontMatter}\n` : `${frontMatter}\n\n${catatan.isi}\n`,
+  }
+}
+
+export const mentahDariCatatan = (catatan: CatatanUrai): CatatanMentah => ({
+  ...catatan,
+  sumber: catatan.sumber.join(", "),
+})
+
+const BIDANG_CATATAN: readonly BidangCatatan[] = [
+  "judul",
+  "tanggal",
+  "keputusan",
+  "alasan",
+  "pic",
+  "sumber",
+  "isi",
+]
+
+export function selaraskanIsian(
+  nilai: CatatanMentah,
+  dasarLama: CatatanMentah,
+  dasarBaru: CatatanMentah,
+): { nilai: CatatanMentah; menggantikan: BidangCatatan[] } {
+  const hasil = { ...nilai }
+  const menggantikan: BidangCatatan[] = []
+  for (const bidang of BIDANG_CATATAN) {
+    if (nilai[bidang] === dasarLama[bidang]) hasil[bidang] = dasarBaru[bidang]
+    else if (
+      dasarBaru[bidang] !== dasarLama[bidang] &&
+      nilai[bidang].trim() !== dasarBaru[bidang].trim()
+    ) {
+      menggantikan.push(bidang)
+    }
+  }
+  return { nilai: hasil, menggantikan }
+}
+
+export function validasiCatatan(
+  mentah: CatatanMentah,
+): { ok: true; catatan: CatatanUrai } | { ok: false; galat: GalatCatatan } {
+  const catatan: CatatanUrai = {
+    judul: mentah.judul.trim(),
+    tanggal: mentah.tanggal,
+    keputusan: mentah.keputusan.trim(),
+    alasan: mentah.alasan.trim(),
+    pic: mentah.pic.trim(),
+    sumber: mentah.sumber
+      .split(/[,;]+/)
+      .map((s) => s.trim())
+      .filter((s) => s !== ""),
+    isi: mentah.isi.replace(/\r\n?/g, "\n").trim(),
+  }
+  const hasil = tulisCatatan(catatan)
+  return hasil.ok ? { ok: true, catatan } : hasil
+}
+
+export function catatanSama(dasar: CatatanMentah, nilai: CatatanMentah): boolean {
+  const lama = validasiCatatan(dasar)
+  const baru = validasiCatatan(nilai)
+  return lama.ok && baru.ok && bidangBerubah(lama.catatan, baru.catatan).length === 0
+}
+
+export function slugJudul(judul: string): string {
+  const slug = judul
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, 60)
+    .replace(/-+$/, "")
+  return slug === "" ? "catatan" : slug
+}
+
+export function pathCatatanBaru(
+  tanggal: string,
+  judul: string,
+  terpakai: Iterable<string>,
+): string {
+  const dipakai = new Set(Array.from(terpakai, (path) => path.toLowerCase()))
+  const dasar = `${FOLDER_CATATAN}/${tanggal}-${slugJudul(judul)}`
+  let path = `${dasar}.md`
+  for (let n = 2; dipakai.has(path); n++) path = `${dasar}-${n}.md`
+  return path
+}
+
+const POLA_LANJUTAN = /^(\s|-(\s|$))/
+
+const kurungTerbuka = (teks: string) => {
+  const polos = teks.replace(/"[^"]*"|'[^']*'/g, "")
+  return (polos.match(/[{[]/g)?.length ?? 0) - (polos.match(/[}\]]/g)?.length ?? 0)
+}
+
+function barisLainFrontMatter(
+  isiBerkas: string,
+): { ok: true; baris: string[] } | { ok: false; pesan: string } {
+  const teks = isiBerkas.replace(/\r\n?/g, "\n")
+  const baris: string[] = []
+  let induk = ""
+  let terbuka = 0
+  for (const b of teks.slice(4, teks.indexOf("\n---", 3)).split("\n")) {
+    if (b.trim() === "") continue
+    if (b.trimStart().startsWith("#")) {
+      baris.push(b)
+      continue
+    }
+    const titik = b.indexOf(":")
+    const kunci = titik > 0 ? b.slice(0, titik).trim().toLowerCase() : ""
+    const lanjutan = terbuka > 0 || titik <= 0 || POLA_LANJUTAN.test(b)
+    if (!lanjutan) induk = kunci
+    const nilai = lanjutan ? b : b.slice(titik + 1).trim()
+    terbuka =
+      terbuka > 0 || /^[{[]/.test(nilai) ? Math.max(0, terbuka + kurungTerbuka(nilai)) : 0
+    const milikFormulir = KUNCI_CATATAN.includes(kunci)
+    if (milikFormulir && !lanjutan) continue
+    if (lanjutan && (milikFormulir || KUNCI_CATATAN.includes(induk))) {
+      return {
+        ok: false,
+        pesan: `Baris lanjutan di bawah “${induk || kunci}” tidak bisa ditulis ulang formulir tanpa mengubah artinya.`,
+      }
+    }
+    baris.push(b)
+  }
+  return { ok: true, baris }
+}
+
+export function periksaBisaDisunting(
+  isiBerkas: string,
+): { ok: true; baris: string[] } | { ok: false; pesan: string } {
+  const urai = uraiCatatan(isiBerkas)
+  return urai.ok ? barisLainFrontMatter(isiBerkas) : { ok: false, pesan: urai.alasan }
+}
+
+export type HasilSimpanCatatan =
+  | {
+      ok: true
+      id: string
+      path: string
+      sha256: string
+      indeks: CatatanTerindeks[]
+      disk: BerkasVault[]
+    }
+  | { ok: false; alasan: "galat"; galat: GalatCatatan }
+  | { ok: false; alasan: "tidak-terbaca"; path: string; pesan: string }
+  | { ok: false; alasan: "hilang"; path: string }
+  | { ok: false; alasan: "konflik"; path: string; sha256Disk: string }
+
+export async function simpanCatatan(
+  indeks: readonly CatatanTerindeks[],
+  disk: readonly BerkasVault[],
+  catatan: CatatanUrai,
+  id?: string,
+): Promise<HasilSimpanCatatan> {
+  const terindeks = indeks.find((c) => c.id === id)
+
+  const lain = terindeks ? periksaBisaDisunting(terindeks.isi) : null
+  if (terindeks && lain && !lain.ok) {
+    return { ok: false, alasan: "tidak-terbaca", path: terindeks.path, pesan: lain.pesan }
+  }
+  const ditulis = tulisCatatan(catatan, lain?.ok ? lain.baris : [])
+  if (!ditulis.ok) return { ok: false, alasan: "galat", galat: ditulis.galat }
+
+  if (!terindeks) {
+    const baru = {
+      id: idCatatanBerikut(indeks),
+      path: pathCatatanBaru(catatan.tanggal, catatan.judul, [
+        ...indeks.map((c) => c.path),
+        ...disk.map((b) => b.path),
+      ]),
+      isi: ditulis.teks,
+      sha256: await sha256Hex(ditulis.teks),
+    }
+    return {
+      ok: true,
+      id: baru.id,
+      path: baru.path,
+      sha256: baru.sha256,
+      indeks: [...indeks, baru],
+      disk: [...disk, { path: baru.path, isi: baru.isi }],
+    }
+  }
+
+  const berkas = disk.find((b) => b.path === terindeks.path)
+  if (!berkas) return { ok: false, alasan: "hilang", path: terindeks.path }
+  const sha256Disk = await sha256Hex(berkas.isi)
+  if (sha256Disk.toLowerCase() !== terindeks.sha256.toLowerCase()) {
+    return { ok: false, alasan: "konflik", path: terindeks.path, sha256Disk }
+  }
+  const sha256 = await sha256Hex(ditulis.teks)
+  return {
+    ok: true,
+    id: terindeks.id,
+    path: terindeks.path,
+    sha256,
+    indeks: indeks.map((c) =>
+      c.id === terindeks.id ? { ...c, isi: ditulis.teks, sha256 } : c,
+    ),
+    disk: disk.map((b) => (b.path === terindeks.path ? { ...b, isi: ditulis.teks } : b)),
+  }
 }
 
 export type InlineMd =

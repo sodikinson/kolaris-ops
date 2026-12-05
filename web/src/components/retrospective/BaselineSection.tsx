@@ -42,7 +42,14 @@ import {
 import { kunciWib, type KunciTanggal } from "@/lib/tanggal"
 import BuktiBadge, { BarisKedua } from "./BuktiBadge"
 import RekamBaselineDialog from "./RekamBaselineDialog"
-import { namaOrang, tanggalKunci, tanggalSingkat, TiketDaftar, waktuSingkat } from "./bantu"
+import {
+  namaOrang,
+  tanggalKunci,
+  tanggalSingkat,
+  TEKS_MODE_CONTOH,
+  TiketDaftar,
+  waktuSingkat,
+} from "./bantu"
 
 interface BarisKomitmen {
   komitmen: Komitmen
@@ -253,12 +260,12 @@ export default function BaselineSection({
         ? {
             tone: "success",
             judul: "Komitmen dikonfirmasi selesai",
-            isi: `${catatan} Pemenuhan komitmen sekarang ${angka}.`,
+            isi: `${catatan} Pemenuhan komitmen sekarang ${angka}. ${TEKS_MODE_CONTOH}`,
           }
         : {
             tone: "info",
             judul: "Konfirmasi dicatat setelah Jumat",
-            isi: `${catatan} Konfirmasi setelah Jumat ${tanggalKunci(review.selesai)} tidak masuk pembilang, jadi pemenuhan komitmen tetap ${angka}.`,
+            isi: `${catatan} Konfirmasi setelah Jumat ${tanggalKunci(review.selesai)} tidak masuk pembilang, jadi pemenuhan komitmen tetap ${angka}. ${TEKS_MODE_CONTOH}`,
           },
     )
   }
@@ -269,7 +276,7 @@ export default function BaselineSection({
     setPesan({
       tone: "success",
       judul: `Baseline ${tanggalKunci(review.mulai)} direkam`,
-      isi: `${formatAngka(baru.komitmen.length)} komitmen awal tercatat ${formatTanggalJam(baru.direkamPada)}. Pemenuhan komitmen kini dihitung dari baseline ini.`,
+      isi: `${formatAngka(baru.komitmen.length)} komitmen awal tercatat ${formatTanggalJam(baru.direkamPada)}. Pemenuhan komitmen kini dihitung dari baseline ini. ${TEKS_MODE_CONTOH}`,
     })
   }
 

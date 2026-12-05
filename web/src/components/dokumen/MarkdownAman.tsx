@@ -61,17 +61,25 @@ function Inline({
   })
 }
 
-function Blok({ blok, saatTautan }: { blok: BlokMd; saatTautan: Props["saatTautan"] }) {
+function Blok({
+  blok,
+  tingkat,
+  saatTautan,
+}: {
+  blok: BlokMd
+  tingkat: number
+  saatTautan: Props["saatTautan"]
+}) {
   switch (blok.t) {
     case "judul":
-      if (blok.level === 1) {
+      if (tingkat === 3) {
         return (
           <h3 className="text-card-title">
             <Inline isi={blok.isi} saatTautan={saatTautan} />
           </h3>
         )
       }
-      if (blok.level === 2) {
+      if (tingkat === 4) {
         return (
           <h4 className="text-body font-semibold">
             <Inline isi={blok.isi} saatTautan={saatTautan} />
@@ -125,11 +133,16 @@ function Blok({ blok, saatTautan }: { blok: BlokMd; saatTautan: Props["saatTauta
 }
 
 export function MarkdownAman({ isi, saatTautan }: Props) {
-  const blok = uraiMarkdown(isi)
+  // Judul dialog adalah h2: level judul catatan dijepit agar tidak melompat dari h2 ke h4.
+  let tingkat = 2
+  const blok = uraiMarkdown(isi).map((b) => {
+    if (b.t === "judul") tingkat = Math.min(b.level + 2, tingkat + 1)
+    return { b, tingkat }
+  })
   return (
     <div className="flex flex-col gap-3 text-body">
-      {blok.map((b, i) => (
-        <Blok key={i} blok={b} saatTautan={saatTautan} />
+      {blok.map(({ b, tingkat }, i) => (
+        <Blok key={i} blok={b} tingkat={tingkat} saatTautan={saatTautan} />
       ))}
     </div>
   )

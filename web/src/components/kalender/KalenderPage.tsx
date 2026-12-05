@@ -1,7 +1,14 @@
 import * as React from "react"
 import { DataState, Notice, type NoticeTone } from "@/components/data"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent } from "@/components/ui/dialog"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { HARI_INI, SEKARANG } from "@/fixtures/clock"
 import {
   agendaTerdekat,
@@ -10,30 +17,40 @@ import {
   rujukanRapat,
 } from "@/fixtures/meetings"
 import { formatHariTanggal, formatTanggalJam } from "@/lib/format"
-import { bangunIcs } from "@/lib/ics"
+import { bangunIcs, ringkasIcs } from "@/lib/ics"
 import {
+  RUJUKAN_KOSONG,
   batalkanKejadian,
+  bisaDitautkan,
+  buatSeri,
   cariKejadian,
   geserMinggu,
+  idSeriDipakai,
   keadaanKalender,
   labelJam,
   labelPola,
   labelRentangJam,
   mingguDariParameter,
   pengecualianBerlaku,
+  pengingatJatuhTempo,
   pengingatJendela,
+  pengingatTercapai,
   perluas,
+  perubahanSama,
   pisahPengecualian,
   pulihkanKejadian,
+  seriTakBerubah,
   simpanSeri,
   statusSeri,
   terapkanSeri,
   ubahKejadian,
+  type JenisRapat,
   type Kejadian,
   type MeetingSeries,
   type NilaiSeri,
   type PengecualianPertemuan,
   type PerubahanKejadian,
+  type RujukanRapat,
 } from "@/lib/kalender"
 import {
   kunciWib,
@@ -51,8 +68,10 @@ import IsiFormSeri from "./IsiFormSeri"
 import IsiKonfirmasi from "./IsiKonfirmasi"
 import IsiLingkup from "./IsiLingkup"
 import KalenderMingguan from "./KalenderMingguan"
+import PengingatBunyi from "./PengingatBunyi"
 import PengingatCard from "./PengingatCard"
 import RangkaianTabel from "./RangkaianTabel"
+import { CATATAN_CONTOH, telanKlikGanda } from "./tampilan"
 
 type DialogAktif =
   | { tipe: "kejadian"; kejadian: Kejadian }
@@ -61,6 +80,7 @@ type DialogAktif =
   | { tipe: "batal"; kejadian: Kejadian }
   | { tipe: "seri"; seriId: string }
   | { tipe: "form-seri"; seriId: string }
+  | { tipe: "baru"; sekali: boolean }
   | { tipe: "nonaktif"; seriId: string }
 
 interface Pesan {
@@ -75,6 +95,7 @@ interface Pesan {
 }
 
 const HARI_AGENDA = 7
+const INTERVAL_PERIKSA_MS = 20_000
 const MINGGU_INI = seninPekan(HARI_INI)
 const AKHIR_AGENDA = tambahHari(HARI_INI, HARI_AGENDA - 1)
 
@@ -105,13 +126,24 @@ export default function KalenderPage() {
   const [dialog, setDialog] = React.useState<DialogAktif | null>(null)
   const [pesan, setPesan] = React.useState<Pesan | null>(null)
   const [pesanEkspor, setPesanEkspor] = React.useState<{ rincian: string } | null>(null)
+  const [daftarRujukan, setDaftarRujukan] = React.useState<
+    Record<string, RujukanRapat>
+  >(() => ({ ...rujukanRapat }))
+  const [sekarang, setSekarang] = React.useState(SEKARANG)
+  const [bunyi, setBunyi] = React.useState<string[]>([])
+  const [konfirmasiBuang, setKonfirmasiBuang] = React.useState(false)
 
   const pemicuRef = React.useRef<HTMLElement | null>(null)
   const wilayahRef = React.useRef<HTMLDivElement>(null)
+  const bunyiRef = React.useRef<HTMLDivElement>(null)
+  const terakhirCekRef = React.useRef(SEKARANG)
+  const kotorRef = React.useRef(false)
+  const terakhirFormRef = React.useRef<HTMLElement | null>(null)
   const pesanRef = React.useRef<HTMLDivElement>(null)
   const eksporRef = React.useRef<HTMLDivElement>(null)
   const dialogRef = React.useRef<DialogAktif | null>(null)
   const terakhirRef = React.useRef<DialogAktif | null>(null)
+  const isiTerakhirRef = React.useRef<React.ReactNode>(null)
   const awalRef = React.useRef(true)
   dialogRef.current = dialog
   if (dialog) terakhirRef.current = dialog
@@ -129,20 +161,24 @@ export default function KalenderPage() {
     [rangkaian, pengecualian],
   )
   const pengingat = React.useMemo(
-    () => pengingatJendela(rangkaian, pengecualian, SEKARANG, HARI_AGENDA),
-    [rangkaian, pengecualian],
+    () => pengingatJendela(rangkaian, pengecualian, sekarang, HARI_AGENDA),
+    [rangkaian, pengecualian, sekarang],
   )
+  const rutin = rangkaian.filter((seri) => seri.pola.tipe !== "sekali")
   const kosong = keadaanKalender(rangkaian) === "kosong"
-  const belumDikonfirmasi = rangkaian.filter(
+  const belumDikonfirmasi = rutin.filter(
     (seri) => statusSeri(seri) === "belum-dikonfirmasi",
   )
-  const kandidat =
-    belumDikonfirmasi[0] ?? rangkaian.find((seri) => !seri.aktif) ?? null
+  const kandidat = belumDikonfirmasi[0] ?? rutin.find((seri) => !seri.aktif) ?? null
   const terakhirDikonfirmasi =
-    rangkaian
+    rutin
       .flatMap((seri) => (seri.dikonfirmasiPada ? [seri.dikonfirmasiPada] : []))
       .sort()
       .at(-1) ?? null
+  const kejadianBunyi = bunyi.flatMap((id) => {
+    const kejadian = cariKejadian(rangkaian, pengecualian, id)
+    return kejadian && pengingatTercapai(kejadian, sekarang) ? [kejadian] : []
+  })
 
   const fokusPemicu = () => {
     const pemicu = pemicuRef.current
@@ -155,11 +191,29 @@ export default function KalenderPage() {
       document.activeElement instanceof HTMLElement ? document.activeElement : null
   }
 
+  const dalamDialog = (aksi: () => void) => () => {
+    if (dialogRef.current !== null) aksi()
+  }
+
   const buka = (berikutnya: DialogAktif) => {
     if (dialogRef.current === null) catatPemicu()
+    telanKlikGanda()
     setDialog(berikutnya)
   }
-  const tutup = () => setDialog(null)
+  const tutup = () => {
+    kotorRef.current = false
+    setKonfirmasiBuang(false)
+    setDialog(null)
+  }
+  const mintaTutup = () => {
+    if (!kotorRef.current) {
+      tutup()
+      return
+    }
+    terakhirFormRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setKonfirmasiBuang(true)
+  }
 
   const kembalikanFokus = (event: Event) => {
     event.preventDefault()
@@ -200,6 +254,36 @@ export default function KalenderPage() {
     if (pesanEkspor) eksporRef.current?.scrollIntoView({ block: "nearest" })
   }, [pesanEkspor])
 
+  // ponytail: pengingat hanya hidup selama halaman Kalender terbuka. Upgrade: pindahkan ke shell begitu backend menyajikan kalender, agar pengingat tetap berbunyi di halaman lain.
+  React.useEffect(() => {
+    const dimuat = Date.now()
+    const periksa = () =>
+      setSekarang(new Date(SEKARANG.getTime() + Date.now() - dimuat))
+    const saatTampil = () => {
+      if (document.visibilityState === "visible") periksa()
+    }
+    const timer = window.setInterval(periksa, INTERVAL_PERIKSA_MS)
+    document.addEventListener("visibilitychange", saatTampil)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener("visibilitychange", saatTampil)
+    }
+  }, [])
+
+  React.useEffect(() => {
+    const dari = terakhirCekRef.current
+    if (sekarang.getTime() <= dari.getTime()) return
+    terakhirCekRef.current = sekarang
+    const jatuhTempo = pengingatJatuhTempo(rangkaian, pengecualian, dari, sekarang)
+    if (jatuhTempo.length === 0) return
+    setBunyi((sebelumnya) => [
+      ...sebelumnya,
+      ...jatuhTempo
+        .map((item) => item.kejadian.id)
+        .filter((id) => !sebelumnya.includes(id)),
+    ])
+  }, [sekarang])
+
   React.useEffect(() => {
     if (awalRef.current) {
       awalRef.current = false
@@ -209,7 +293,7 @@ export default function KalenderPage() {
     if (minggu === MINGGU_INI) alamat.searchParams.delete("minggu")
     else alamat.searchParams.set("minggu", minggu)
     const id =
-      dialog?.tipe === "kejadian"
+      dialog?.tipe === "kejadian" && dialog.kejadian.status !== "batal"
         ? dialog.kejadian.id
         : dialog?.tipe === "seri"
           ? dialog.seriId
@@ -224,39 +308,50 @@ export default function KalenderPage() {
     pengecualianBaru: PengecualianPertemuan[],
     hasil: Omit<Pesan, "snapshot">,
   ) => {
-    setPesan({ ...hasil, snapshot: { rangkaian, pengecualian } })
+    setPesan({
+      ...hasil,
+      rincian: `${hasil.rincian} ${CATATAN_CONTOH}`,
+      snapshot: { rangkaian, pengecualian },
+    })
     setPesanEkspor(null)
     setRangkaian(rangkaianBaru)
     setPengecualian(pengecualianBaru)
-    setDialog(null)
+    telanKlikGanda()
+    tutup()
   }
 
   const batalkan = (kejadian: Kejadian) =>
     terapkan(rangkaian, batalkanKejadian(pengecualian, kejadian), {
       tone: "success",
       judul: "Pertemuan dibatalkan",
-      rincian: `${kejadian.judul}, ${formatHariTanggal(kejadian.mulai)} ${labelRentangJam(kejadian)}. Pertemuan lain dalam rangkaian tidak berubah.`,
+      rincian: `${kejadian.judul}, ${formatHariTanggal(kejadian.mulai)} ${labelRentangJam(kejadian)}. ${kejadian.versi.pola.tipe === "sekali" ? "Rapat lain tidak berubah." : "Pertemuan lain dalam rangkaian tidak berubah."}`,
     })
 
   const simpanKejadian = (kejadian: Kejadian, perubahan: PerubahanKejadian) => {
+    if (dialogRef.current === null) return
     const seri = rangkaian.find((item) => item.id === kejadian.serieId)
     if (!seri) return
+    if (perubahanSama(perubahan, kejadian)) {
+      tutup()
+      return
+    }
+    const sekali = seri.pola.tipe === "sekali"
     const baru = ubahKejadian(seri, pengecualian, kejadian.tanggalAsli, perubahan)
     const sama = !baru.some(
       (item) =>
         item.serieId === kejadian.serieId &&
         item.tanggalAsli === kejadian.tanggalAsli,
     )
-    if (sama && kejadian.status !== "diubah") {
-      tutup()
-      return
-    }
     terapkan(rangkaian, baru, {
       tone: "success",
-      judul: sama ? "Pertemuan mengikuti jadwal rangkaian" : "Pertemuan diubah",
+      judul: sama
+        ? sekali
+          ? "Rapat kembali ke jadwal awal"
+          : "Pertemuan mengikuti jadwal rangkaian"
+        : "Pertemuan diubah",
       rincian: sama
         ? `${kejadian.judul} tidak lagi punya pengecualian.`
-        : `${kejadian.judul} menjadi ${formatHariTanggal(tanggalDariKunci(perubahan.tanggal, perubahan.jam))}, ${labelJam(perubahan.jam)}, ${perubahan.durasiMenit} menit. Pertemuan berikutnya dalam rangkaian tidak bergeser.`,
+        : `${kejadian.judul} menjadi ${formatHariTanggal(tanggalDariKunci(perubahan.tanggal, perubahan.jam))}, ${labelJam(perubahan.jam)}, ${perubahan.durasiMenit} menit. ${sekali ? "Rapat lain tidak bergeser." : "Pertemuan berikutnya dalam rangkaian tidak bergeser."}`,
     })
   }
 
@@ -267,23 +362,25 @@ export default function KalenderPage() {
       {
         tone: "success",
         judul,
-        rincian: `${kejadian.judul}, ${formatHariTanggal(tanggalDariKunci(kejadian.tanggalAsli))}, kembali mengikuti jadwal rangkaian.`,
+        rincian: `${kejadian.judul}, ${formatHariTanggal(tanggalDariKunci(kejadian.tanggalAsli))}, kembali ${kejadian.versi.pola.tipe === "sekali" ? "ke jadwal awal" : "mengikuti jadwal rangkaian"}.`,
       },
     )
 
   const pulihkan = (kejadian: Kejadian) => {
+    telanKlikGanda()
     kembalikan(kejadian, "Pembatalan dipulihkan")
-    window.setTimeout(() => {
-      const blok = wilayahRef.current?.querySelector<HTMLElement>(
-        `[data-kejadian="${kejadian.id}"]`,
-      )
-      ;(blok ?? wilayahRef.current)?.focus({ preventScroll: true })
-    }, 0)
+    // Fokus ke wilayah kalender, bukan ke blok yang dipulihkan: blok membuka rincian, jadi Enter berikutnya akan membukanya.
+    window.setTimeout(() => wilayahRef.current?.focus({ preventScroll: true }), 0)
   }
 
   const simpanFormSeri = (seri: MeetingSeries, nilai: NilaiSeri) => {
+    if (dialogRef.current === null) return
+    if (seriTakBerubah(seri, nilai)) {
+      tutup()
+      return
+    }
     const pertama = statusSeri(seri) === "belum-dikonfirmasi"
-    const baru = terapkanSeri(seri, nilai, SEKARANG, pengecualian)
+    const baru = terapkanSeri(seri, nilai, sekarang, pengecualian)
     const { sisa, terbuang } = pisahPengecualian(baru, pengecualian)
     const tetap = pengecualianBerlaku(baru, sisa).length
     const mulaiBerlaku = baru.riwayat?.at(-1)?.sampaiSebelum
@@ -304,6 +401,41 @@ export default function KalenderPage() {
         ? `${baru.judul}: ${labelPola(baru)}, ${labelJam(baru.jam)}. Pertemuannya muncul di kalender, agenda, pengingat, dan ekspor ICS.`
         : [`${baru.judul}: ${labelPola(baru)}, ${labelJam(baru.jam)}.`, ...keterangan].join(" "),
     })
+  }
+
+  const tambahRapat = (nilai: NilaiSeri & { jenis: JenisRapat }) => {
+    if (dialogRef.current?.tipe !== "baru") return
+    const baru = buatSeri(nilai.jenis, nilai, sekarang, idSeriDipakai(rangkaian, daftarRujukan))
+    const sekali = baru.pola.tipe === "sekali"
+    if (sekali) setMinggu(seninPekan(baru.mulai))
+    terapkan([...rangkaian, baru], pengecualian, {
+      tone: "success",
+      judul: sekali ? "Rapat sekali ditambahkan" : "Rangkaian ditambahkan",
+      rincian: sekali
+        ? `${baru.judul}, ${formatHariTanggal(tanggalDariKunci(baru.mulai, baru.jam))}, ${labelJam(baru.jam)}. Rapatnya muncul di kalender, agenda, pengingat, dan ekspor ICS.`
+        : `${baru.judul}: ${labelPola(baru)}, ${labelJam(baru.jam)}. Pertemuannya muncul di kalender, agenda, pengingat, dan ekspor ICS.`,
+    })
+  }
+
+  const ubahRujukan = (
+    kejadian: Kejadian,
+    ubah: (rujukan: RujukanRapat) => RujukanRapat,
+  ) => {
+    if (!bisaDitautkan(kejadian)) return
+    setDaftarRujukan((sebelumnya) => ({
+      ...sebelumnya,
+      [kejadian.id]: ubah(sebelumnya[kejadian.id] ?? RUJUKAN_KOSONG),
+    }))
+  }
+
+  const bukaPengingat = (kejadian: Kejadian) => buka({ tipe: "kejadian", kejadian })
+
+  const tutupPengingat = (kejadian: Kejadian) => {
+    setBunyi((sebelumnya) => sebelumnya.filter((id) => id !== kejadian.id))
+    window.setTimeout(
+      () => (bunyiRef.current ?? wilayahRef.current)?.focus({ preventScroll: true }),
+      0,
+    )
   }
 
   const ubahAktif = (seri: MeetingSeries, aktif: boolean) =>
@@ -332,7 +464,7 @@ export default function KalenderPage() {
   const ekspor = () => {
     catatPemicu()
     const nama = `kolaris-ops-jadwal-${HARI_INI}.ics`
-    const isi = bangunIcs(rangkaian, pengecualian, SEKARANG)
+    const isi = bangunIcs(rangkaian, pengecualian, sekarang)
     const alamat = URL.createObjectURL(
       new Blob([isi], { type: "text/calendar;charset=utf-8" }),
     )
@@ -344,39 +476,47 @@ export default function KalenderPage() {
     tautan.remove()
     window.setTimeout(() => URL.revokeObjectURL(alamat), 1000)
 
-    const aktif = rangkaian.filter((seri) => seri.aktif)
-    const jumlahPengecualian = aktif.reduce(
-      (total, seri) => total + pengecualianBerlaku(seri, pengecualian).length,
-      0,
-    )
+    const jumlah = ringkasIcs(rangkaian, pengecualian)
     setPesanEkspor({
-      rincian: `${nama}: ${aktif.length} rangkaian aktif, ${jumlahPengecualian} pengecualian, zona waktu Asia/Jakarta (WIB). Ini salinan jadwal pada ${formatTanggalJam(SEKARANG)}; perubahan setelahnya tidak ikut ter-update di Apple Calendar.`,
+      rincian: `${nama}: ${jumlah.rangkaian} rangkaian aktif, ${jumlah.sekali} rapat sekali, ${jumlah.pengecualian} pengecualian, zona waktu Asia/Jakarta (WIB). Ini salinan jadwal pada ${formatTanggalJam(sekarang)}; perubahan setelahnya tidak ikut ter-update di Apple Calendar.`,
     })
   }
 
   const seriDi = (id: string) => rangkaian.find((seri) => seri.id === id)
 
   let isi: React.ReactNode = null
-  if (tampilan) {
-    switch (tampilan.tipe) {
+  if (dialog) {
+    switch (dialog.tipe) {
       case "kejadian": {
-        const { kejadian } = tampilan
+        const { kejadian } = dialog
         isi = (
           <IsiDetailKejadian
             kejadian={kejadian}
-            rujukan={rujukanRapat[kejadian.id]}
-            sekarang={SEKARANG}
-            onEdit={() => buka({ tipe: "lingkup", kejadian })}
-            onBatal={() => buka({ tipe: "batal", kejadian })}
-            onKembalikan={() =>
-              kembalikan(kejadian, "Pertemuan kembali ke jadwal rangkaian")
+            rujukan={daftarRujukan[kejadian.id]}
+            sekarang={sekarang}
+            onEdit={() =>
+              buka({
+                tipe: kejadian.versi.pola.tipe === "sekali" ? "form-kejadian" : "lingkup",
+                kejadian,
+              })
             }
+            onBatal={() => buka({ tipe: "batal", kejadian })}
+            onKembalikan={dalamDialog(() =>
+              kembalikan(
+                kejadian,
+                kejadian.versi.pola.tipe === "sekali"
+                  ? "Rapat kembali ke jadwal awal"
+                  : "Pertemuan kembali ke jadwal rangkaian",
+              ),
+            )}
+            onPulihkan={dalamDialog(() => pulihkan(kejadian))}
+            onUbahRujukan={(ubah) => ubahRujukan(kejadian, ubah)}
           />
         )
         break
       }
       case "lingkup": {
-        const { kejadian } = tampilan
+        const { kejadian } = dialog
         isi = (
           <IsiLingkup
             kejadian={kejadian}
@@ -393,11 +533,11 @@ export default function KalenderPage() {
         break
       }
       case "form-kejadian": {
-        const { kejadian } = tampilan
+        const { kejadian } = dialog
         isi = (
           <IsiFormKejadian
             kejadian={kejadian}
-            sekarang={SEKARANG}
+            sekarang={sekarang}
             onSimpan={(perubahan) => simpanKejadian(kejadian, perubahan)}
             onBatal={tutup}
           />
@@ -405,21 +545,26 @@ export default function KalenderPage() {
         break
       }
       case "batal": {
-        const { kejadian } = tampilan
+        const { kejadian } = dialog
+        const jadwal = `${formatHariTanggal(kejadian.mulai)}, ${labelRentangJam(kejadian)}`
         isi = (
           <IsiKonfirmasi
             judul={`Batalkan ${kejadian.judul}?`}
-            uraian={`Hanya pertemuan ${formatHariTanggal(kejadian.mulai)}, ${labelRentangJam(kejadian)} yang dibatalkan. Pertemuan berikutnya dalam rangkaian tetap berjalan. Pembatalan bisa diurungkan setelahnya.`}
+            uraian={
+              kejadian.versi.pola.tipe === "sekali"
+                ? `Hanya rapat ${jadwal} yang dibatalkan. Rapat lain tidak berubah. Pembatalan bisa diurungkan setelahnya.`
+                : `Hanya pertemuan ${jadwal} yang dibatalkan. Pertemuan berikutnya dalam rangkaian tetap berjalan. Pembatalan bisa diurungkan setelahnya.`
+            }
             labelAman="Pertahankan pertemuan"
             labelDestruktif="Batalkan pertemuan"
             onAman={tutup}
-            onSetuju={() => batalkan(kejadian)}
+            onSetuju={dalamDialog(() => batalkan(kejadian))}
           />
         )
         break
       }
       case "seri": {
-        const seri = seriDi(tampilan.seriId)
+        const seri = seriDi(dialog.seriId)
         isi = seri ? (
           <IsiDetailSeri
             seri={seri}
@@ -427,26 +572,40 @@ export default function KalenderPage() {
             hariIni={HARI_INI}
             onEdit={() => buka({ tipe: "form-seri", seriId: seri.id })}
             onNonaktifkan={() => buka({ tipe: "nonaktif", seriId: seri.id })}
-            onAktifkan={() => ubahAktif(seri, true)}
+            onAktifkan={dalamDialog(() => ubahAktif(seri, true))}
           />
         ) : null
         break
       }
       case "form-seri": {
-        const seri = seriDi(tampilan.seriId)
+        const seri = seriDi(dialog.seriId)
         isi = seri ? (
           <IsiFormSeri
             seri={seri}
             pengecualian={pengecualian}
-            sekarang={SEKARANG}
+            sekarang={sekarang}
             onSimpan={(nilai) => simpanFormSeri(seri, nilai)}
             onBatal={tutup}
           />
         ) : null
         break
       }
+      case "baru": {
+        isi = (
+          <IsiFormSeri
+            seri={null}
+            sekali={dialog.sekali}
+            pengecualian={[]}
+            sekarang={sekarang}
+            kotorRef={kotorRef}
+            onSimpan={tambahRapat}
+            onBatal={mintaTutup}
+          />
+        )
+        break
+      }
       case "nonaktif": {
-        const seri = seriDi(tampilan.seriId)
+        const seri = seriDi(dialog.seriId)
         isi = seri ? (
           <IsiKonfirmasi
             judul={`Nonaktifkan ${seri.judul}?`}
@@ -454,13 +613,15 @@ export default function KalenderPage() {
             labelAman="Pertahankan aktif"
             labelDestruktif="Nonaktifkan"
             onAman={tutup}
-            onSetuju={() => ubahAktif(seri, false)}
+            onSetuju={dalamDialog(() => ubahAktif(seri, false))}
           />
         ) : null
         break
       }
     }
   }
+
+  if (dialog) isiTerakhirRef.current = isi
 
   const sempit = tampilan?.tipe === "batal" || tampilan?.tipe === "nonaktif"
 
@@ -502,7 +663,21 @@ export default function KalenderPage() {
   ) : null
 
   return (
-    <div className="flex flex-col gap-grid">
+    <div className={cn("flex flex-col gap-grid", kejadianBunyi.length > 0 && "pb-72")}>
+      <PengingatBunyi
+        kejadian={kejadianBunyi}
+        daftarRef={bunyiRef}
+        onBuka={bukaPengingat}
+        onTutup={tutupPengingat}
+      />
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button type="button" variant="outline" onClick={() => buka({ tipe: "baru", sekali: false })}>
+          Tambah rangkaian
+        </Button>
+        <Button type="button" onClick={() => buka({ tipe: "baru", sekali: true })}>
+          Tambah rapat sekali
+        </Button>
+      </div>
       {kabarEkspor}
       {pesan?.letak !== "rangkaian" ? kabar : null}
 
@@ -555,7 +730,7 @@ export default function KalenderPage() {
           <KalenderMingguan
             minggu={minggu}
             hariIni={HARI_INI}
-            sekarang={SEKARANG}
+            sekarang={sekarang}
             kejadian={kejadianMinggu}
             terakhirDikonfirmasi={terakhirDikonfirmasi}
             wilayahRef={wilayahRef}
@@ -571,13 +746,13 @@ export default function KalenderPage() {
             hariIni={HARI_INI}
             onBuka={(kejadian) => buka({ tipe: "kejadian", kejadian })}
           />
-          <PengingatCard pengingat={pengingat} sekarang={SEKARANG} index={1} />
+          <PengingatCard pengingat={pengingat} sekarang={sekarang} index={1} />
         </>
       )}
 
       {pesan?.letak === "rangkaian" ? kabar : null}
       <RangkaianTabel
-        rangkaian={rangkaian}
+        rangkaian={rutin}
         pengecualian={pengecualian}
         hariIni={HARI_INI}
         onBuka={(seri) => buka({ tipe: "seri", seriId: seri.id })}
@@ -586,7 +761,7 @@ export default function KalenderPage() {
       <Dialog
         open={dialog !== null}
         onOpenChange={(terbuka) => {
-          if (!terbuka) tutup()
+          if (!terbuka) mintaTutup()
         }}
       >
         <DialogContent
@@ -596,13 +771,49 @@ export default function KalenderPage() {
           )}
           onCloseAutoFocus={kembalikanFokus}
           onInteractOutside={(event) => {
-            if (dialog?.tipe === "form-kejadian" || dialog?.tipe === "form-seri") {
+            if (
+              dialog?.tipe === "form-kejadian" ||
+              dialog?.tipe === "form-seri" ||
+              dialog?.tipe === "baru"
+            ) {
               event.preventDefault()
             }
           }}
         >
-          {isi}
+          {dialog ? isi : isiTerakhirRef.current}
         </DialogContent>
+        <Dialog open={konfirmasiBuang} onOpenChange={setKonfirmasiBuang}>
+          <DialogContent
+            showCloseButton={false}
+            className="sm:max-w-md"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              if (dialogRef.current !== null && terakhirFormRef.current?.isConnected) {
+                terakhirFormRef.current.focus()
+              }
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>Buang isian?</DialogTitle>
+              <DialogDescription>
+                Isian yang sudah diketik belum disimpan dan akan hilang.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                autoFocus
+                onClick={() => setKonfirmasiBuang(false)}
+              >
+                Lanjut mengisi
+              </Button>
+              <Button type="button" variant="destructive" onClick={tutup}>
+                Buang isian
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </Dialog>
     </div>
   )

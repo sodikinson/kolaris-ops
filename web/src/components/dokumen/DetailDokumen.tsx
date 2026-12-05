@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Trash2 } from "lucide-react"
+import { Pencil, Trash2 } from "lucide-react"
 import { DetailItem, DetailList, Notice, SourceStamp, ToneBadge } from "@/components/data"
 import { Button } from "@/components/ui/button"
 import {
@@ -19,7 +19,6 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { DocumentViewer } from "@/components/viewer"
-import { actions } from "@/fixtures/actions"
 import type { Dokumen } from "@/fixtures/documents"
 import { agendaTerdekat } from "@/fixtures/meetings"
 import {
@@ -30,12 +29,21 @@ import {
   namaProyek,
   propsViewer,
   versiTerbaru,
+  type NilaiMetadata,
 } from "@/lib/dokumen"
 import { formatTanggal, formatTanggalJam } from "@/lib/format"
-import { hrefRapat } from "@/lib/ringkasan"
+import { hrefAction, hrefRapat } from "@/lib/ringkasan"
 import { tanggalDariKunci } from "@/lib/tanggal"
 import { tentukanTampilan, type KegagalanViewer } from "@/lib/viewer"
-import { labelKegagalan, Tautan } from "./bersama"
+import {
+  daftarAction,
+  KETERANGAN_METADATA,
+  labelKegagalan,
+  StatusAction,
+  Tautan,
+  type AksiData,
+} from "./bersama"
+import { UbahMetadata } from "./UbahMetadata"
 
 export type HasilHapusVersi =
   | { ok: true; jumlahVersi: number }
@@ -43,18 +51,29 @@ export type HasilHapusVersi =
 
 interface Props {
   dokumen: Dokumen
+  action: AksiData
   saatHapusVersi: (nomor: number) => HasilHapusVersi
   saatKegagalan: (nomor: number, kegagalan: KegagalanViewer) => void
+  saatSimpanMetadata: (nilai: NilaiMetadata) => void
 }
 
 const ringkasChecksum = (sha: string) => `${sha.slice(0, 16)}…`
 
-export function DetailDokumen({ dokumen, saatHapusVersi, saatKegagalan }: Props) {
+export function DetailDokumen({
+  dokumen,
+  action,
+  saatHapusVersi,
+  saatKegagalan,
+  saatSimpanMetadata,
+}: Props) {
   const [nomor, setNomor] = React.useState(() => versiTerbaru(dokumen).nomor)
   const [hapus, setHapus] = React.useState<number | null>(null)
   const [hasilHapus, setHasilHapus] = React.useState<
     { nomor: number; jumlahVersi: number; alasan?: string } | null
   >(null)
+  const [ubah, setUbah] = React.useState(false)
+  const [metadataDisimpan, setMetadataDisimpan] = React.useState(0)
+  const ubahRef = React.useRef<HTMLButtonElement>(null)
   const tabelRef = React.useRef<HTMLDivElement>(null)
   const judulPratinjauRef = React.useRef<HTMLHeadingElement>(null)
   const sesudahHapusRef = React.useRef(false)
@@ -73,10 +92,7 @@ export function DetailDokumen({ dokumen, saatHapusVersi, saatKegagalan }: Props)
     const agenda = agendaTerdekat.find((a) => a.id === id)
     return agenda ? [agenda] : []
   })
-  const aksi = dokumen.actionIds.flatMap((id) => {
-    const action = actions.find((a) => a.id === id)
-    return action ? [action] : []
-  })
+  const daftar = daftarAction(action)
 
   const konfirmasiHapus = () => {
     if (hapus === null) return
@@ -146,9 +162,36 @@ export function DetailDokumen({ dokumen, saatHapusVersi, saatKegagalan }: Props)
       </section>
 
       <section aria-labelledby={idMetadata} className="flex flex-col gap-3">
-        <h3 id={idMetadata} className="text-card-title">
-          Metadata dan relasi
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 id={idMetadata} className="text-card-title">
+            Metadata dan relasi
+          </h3>
+          <Button
+            ref={ubahRef}
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setUbah(true)}
+          >
+            <Pencil aria-hidden="true" />
+            Ubah metadata
+          </Button>
+        </div>
+        {metadataDisimpan > 0 ? (
+          <Notice
+            key={metadataDisimpan}
+            tone="success"
+            title="Metadata disimpan"
+            onDismiss={() => {
+              setMetadataDisimpan(0)
+              ubahRef.current?.focus()
+            }}
+          >
+            Perubahan pada {dokumen.judul} langsung tampil di daftar dan
+            pencarian. Id dokumen, path arsip, versi, dan checksum tidak
+            berubah. {KETERANGAN_METADATA}
+          </Notice>
+        ) : null}
         <div className="grid grid-cols-1 gap-x-8 gap-y-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <DetailList columns={2}>
             <DetailItem label="Proyek">{namaProyek(dokumen.projectId)}</DetailItem>
@@ -187,16 +230,28 @@ export function DetailDokumen({ dokumen, saatHapusVersi, saatKegagalan }: Props)
               )}
             </DetailItem>
             <DetailItem label="Action terkait">
-              {aksi.length > 0 ? (
-                <ul className="flex flex-col gap-0.5">
-                  {aksi.map((a) => (
-                    <li key={a.id}>
-                      <Tautan href={`/actions?id=${a.id}`}>
-                        <span className="font-mono text-small">{a.key}</span> {a.judul}
-                      </Tautan>
-                    </li>
-                  ))}
-                </ul>
+              {dokumen.actionIds.length > 0 ? (
+                <div className="flex flex-col gap-2">
+                  <StatusAction action={action} />
+                  <ul className="flex flex-col gap-0.5">
+                    {dokumen.actionIds.map((id) => {
+                      const a = daftar?.find((x) => x.id === id)
+                      return (
+                        <li key={id}>
+                          {a ? (
+                            <Tautan href={hrefAction(a.id)}>
+                              <span className="font-mono text-small">{a.key}</span> {a.judul}
+                            </Tautan>
+                          ) : daftar ? (
+                            `Action tidak ditemukan (${id})`
+                          ) : (
+                            <span className="font-mono text-small">{id}</span>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
               ) : (
                 <span className="text-muted-foreground">Tidak ada</span>
               )}
@@ -337,6 +392,18 @@ export function DetailDokumen({ dokumen, saatHapusVersi, saatKegagalan }: Props)
         </p>
       </section>
 
+      <UbahMetadata
+        buka={ubah}
+        dokumen={dokumen}
+        action={action}
+        pemicuRef={ubahRef}
+        saatTutup={() => setUbah(false)}
+        saatSimpan={(nilai) => {
+          saatSimpanMetadata(nilai)
+          setUbah(false)
+          setMetadataDisimpan((n) => n + 1)
+        }}
+      />
 
       <Dialog open={hapus !== null} onOpenChange={(buka) => !buka && setHapus(null)}>
         <DialogContent

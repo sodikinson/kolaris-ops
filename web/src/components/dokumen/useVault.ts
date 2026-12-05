@@ -5,6 +5,8 @@ import {
   pindaiVault,
   selesaikanKonflik,
   sha256Hex,
+  simpanCatatan,
+  type CatatanUrai,
   type PilihanKonflik,
 } from "@/lib/dokumen"
 
@@ -27,6 +29,7 @@ export function useVault(awal: Awal, sekarang: string) {
   const [dipindaiPada, setDipindaiPada] = React.useState<string | null>(null)
   const [konflik, setKonflik] = React.useState<string[]>([])
   const [hilang, setHilang] = React.useState<string[]>([])
+  const [ditulis, setDitulis] = React.useState<Record<string, string>>({})
   const [memindai, setMemindai] = React.useState(false)
   const terbaru = React.useRef({ indeks, disk })
   terbaru.current = { indeks, disk }
@@ -60,7 +63,25 @@ export function useVault(awal: Awal, sekarang: string) {
     setIndeks(hasil.indeks)
     setDisk(hasil.disk)
     setKonflik((lama) => lama.filter((p) => p !== path))
+    if (pilihan === "pakai-folder") {
+      setDitulis(({ [path]: _, ...sisa }) => sisa)
+    }
   }, [])
+
+  const simpan = React.useCallback(async (id: string | undefined, catatan: CatatanUrai) => {
+    const { indeks: idx, disk: dsk } = terbaru.current
+    const hasil = await simpanCatatan(idx, dsk, catatan, id)
+    if (hasil.ok) {
+      setIndeks(hasil.indeks)
+      setDisk(hasil.disk)
+      shaDisk.current.set(hasil.path, hasil.sha256)
+      setDitulis((lama) => ({ ...lama, [hasil.path]: sekarang }))
+    } else if (hasil.alasan === "konflik") {
+      shaDisk.current.set(hasil.path, hasil.sha256Disk)
+      setKonflik((lama) => (lama.includes(hasil.path) ? lama : [...lama, hasil.path]))
+    }
+    return hasil
+  }, [sekarang])
 
   return {
     indeks,
@@ -69,8 +90,10 @@ export function useVault(awal: Awal, sekarang: string) {
     sudahDipindai: dipindaiPada !== null,
     konflik,
     hilang,
+    ditulis,
     memindai,
     segarkan,
     selesaikan,
+    simpan,
   }
 }

@@ -1,5 +1,5 @@
 import * as React from "react"
-import { RefreshCw, Search } from "lucide-react"
+import { Plus, RefreshCw, Search } from "lucide-react"
 import {
   DataState,
   Field,
@@ -61,6 +61,7 @@ interface Props {
   memindai: boolean
   jumlahKonflik: number
   saatSegarkan: (pemicu: HTMLElement) => void
+  saatBuat: (pemicu: HTMLElement) => void
   saatBuka: (id: string, pemicu: HTMLElement) => void
   saatTinjauKonflik: (pemicu: HTMLElement) => void
 }
@@ -151,7 +152,8 @@ function Butir({
         </>
       ) : item.urai.ok ? null : (
         <Notice tone="warning" title="Catatan belum bisa dibaca">
-          {item.urai.alasan} Perbaiki file di folder lalu Segarkan.
+          {item.urai.alasan} Karena itu catatan ini tidak bisa disunting lewat
+          formulir. Perbaiki file di folder lalu Segarkan.
         </Notice>
       )}
       {item.status === "hilang" ? (
@@ -171,6 +173,7 @@ export function TabCatatan({
   memindai,
   jumlahKonflik,
   saatSegarkan,
+  saatBuat,
   saatBuka,
   saatTinjauKonflik,
 }: Props) {
@@ -251,6 +254,12 @@ export function TabCatatan({
       <SectionCard
         title="Catatan"
         description="Cari di judul, keputusan, alasan, PIC, sumber, dan isi catatan."
+        action={
+          <Button type="button" size="sm" onClick={(e) => saatBuat(e.currentTarget)}>
+            <Plus aria-hidden="true" />
+            Catatan baru
+          </Button>
+        }
       >
         <div className="flex flex-col gap-4">
           <Field label="Cari catatan">
@@ -285,7 +294,7 @@ export function TabCatatan({
               kind="kosong"
               variant="inline"
               title="Belum ada catatan"
-              description="Tambahkan file Markdown ke folder knowledge/ lalu tekan Segarkan."
+              description="Buat catatan baru, atau tambahkan file Markdown ke folder knowledge/ lalu tekan Segarkan."
             />
           ) : tampil.length === 0 ? (
             <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed px-card py-6">

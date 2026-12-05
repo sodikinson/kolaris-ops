@@ -20,7 +20,7 @@ import { formatTanggalJam } from "@/lib/format"
 import { toneClasses } from "@/lib/status"
 import { cn } from "@/lib/utils"
 
-const labelBidang: Record<BidangCatatan, string> = {
+export const labelBidang: Record<BidangCatatan, string> = {
   judul: "Judul",
   tanggal: "Tanggal",
   keputusan: "Keputusan",
@@ -124,7 +124,9 @@ export function KonflikCatatan({
 
       {bidang ? (
         <p className="flex flex-wrap items-center gap-2 text-small">
-          Bagian yang berubah:
+          {bidang.length > 0
+            ? "Bagian yang berubah:"
+            : "Tidak ada bidang catatan yang berubah; hanya format file yang berbeda."}
           {bidang.map((b) => (
             <ToneBadge key={b} tone="warning">
               {labelBidang[b]}

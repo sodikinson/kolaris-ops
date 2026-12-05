@@ -33,6 +33,7 @@ export type PolaRutin =
   | { tipe: "siklus"; hariSiklus: number }
   | { tipe: "bulanan-tanggal"; tanggal: number }
   | { tipe: "bulanan-urutan"; urutan: UrutanHari; hari: number }
+  | { tipe: "sekali" }
 
 export type TipePola = PolaRutin["tipe"]
 
@@ -275,6 +276,8 @@ export function tanggalPola(
         awal,
         sampai,
       )
+    case "sekali":
+      return awal === seri.mulai ? [awal] : []
   }
 }
 
@@ -551,6 +554,73 @@ export function pengingatJendela(
   ).filter((item) => item.waktu.getTime() < batas)
 }
 
+function waktuPengingat(mulai: Date, menit: number): Date {
+  return new Date(mulai.getTime() - menit * MENIT_MS)
+}
+
+export function pengingatTercapai(
+  kejadian: Pick<Kejadian, "mulai" | "pengingatMenit">,
+  sekarang: Date,
+): boolean {
+  return (
+    kejadian.pengingatMenit !== null &&
+    waktuPengingat(kejadian.mulai, kejadian.pengingatMenit).getTime() <=
+      sekarang.getTime()
+  )
+}
+
+export function pengingatLewatSebelumMulai(
+  kejadian: Pick<Kejadian, "mulai" | "pengingatMenit">,
+  sekarang: Date,
+): boolean {
+  return (
+    kejadian.mulai.getTime() > sekarang.getTime() &&
+    pengingatTercapai(kejadian, sekarang)
+  )
+}
+
+export function pengingatTerlewatBaru(
+  lama: readonly Kejadian[],
+  baru: readonly Kejadian[],
+  sekarang: Date,
+): Kejadian | undefined {
+  return baru.find((item) => {
+    const menit = item.pengingatMenit
+    if (menit === null || !pengingatLewatSebelumMulai(item, sekarang)) return false
+    const waktu = waktuPengingat(item.mulai, menit).getTime()
+    return !lama.some(
+      (awal) =>
+        awal.id === item.id &&
+        awal.pengingatMenit !== null &&
+        waktuPengingat(awal.mulai, awal.pengingatMenit).getTime() === waktu,
+    )
+  })
+}
+
+export function pengingatJatuhTempo(
+  rangkaian: readonly MeetingSeries[],
+  pengecualian: readonly PengecualianPertemuan[],
+  dari: Date,
+  sampai: Date,
+): Pengingat[] {
+  if (sampai.getTime() <= dari.getTime()) return []
+  const batas = new Date(sampai.getTime() + pengingatTerjauh(rangkaian) * MENIT_MS)
+  const hasil: Pengingat[] = []
+  for (const kejadian of perluas(rangkaian, pengecualian, kunciWib(dari), kunciWib(batas))) {
+    const menit = kejadian.pengingatMenit
+    if (menit === null) continue
+    const waktu = waktuPengingat(kejadian.mulai, menit)
+    if (
+      waktu.getTime() > dari.getTime() &&
+      waktu.getTime() <= sampai.getTime() &&
+      kejadian.selesai.getTime() > sampai.getTime()
+    ) {
+      hasil.push({ kejadian, waktu, menit, fase: "waktu-lewat" })
+    }
+  }
+  return hasil.sort((a, b) => a.waktu.getTime() - b.waktu.getTime())
+}
+
 export interface PosisiLajur {
   lajur: number
   jumlah: number
@@ -628,8 +698,8 @@ export function awalanAksesibel(kejadian: Kejadian): string {
 }
 
 export function akhiranAksesibel(kejadian: Kejadian): string {
-  const penanda =
-    kejadian.status === "diubah" ? ", jadwal diubah dari rangkaian" : ""
+  const asal = kejadian.versi.pola.tipe === "sekali" ? "jadwal awal" : "rangkaian"
+  const penanda = kejadian.status === "diubah" ? `, jadwal diubah dari ${asal}` : ""
   return `, ${kejadian.lokasi}${penanda}`
 }
 
@@ -644,6 +714,8 @@ export function labelPola(seri: Pick<MeetingSeries, "pola" | "mulai">): string {
       return `Tanggal ${pola.tanggal} tiap bulan`
     case "bulanan-urutan":
       return `${namaHari[pola.hari - 1]} ${urutanLabel[pola.urutan]} tiap bulan`
+    case "sekali":
+      return "Sekali saja"
   }
 }
 
@@ -663,6 +735,48 @@ export function tautanBahan(bahan: Pick<BahanRapat, "jenis" | "id">): string {
   return bahan.jenis === "dokumen" ? tautanDokumen(bahan.id) : tautanLaporan(bahan.id)
 }
 
+export const RUJUKAN_KOSONG: RujukanRapat = { bahan: [], mom: null, actionIds: [] }
+
+export function bisaDitautkan(kejadian: Pick<Kejadian, "status">): boolean {
+  return kejadian.status !== "batal"
+}
+
+export function pasangBahan(rujukan: RujukanRapat, bahan: BahanRapat): RujukanRapat {
+  const ada = rujukan.bahan.some((item) => item.jenis === bahan.jenis && item.id === bahan.id)
+  return ada ? rujukan : { ...rujukan, bahan: [...rujukan.bahan, bahan] }
+}
+
+export function lepasBahan(
+  rujukan: RujukanRapat,
+  bahan: Pick<BahanRapat, "jenis" | "id">,
+): RujukanRapat {
+  return {
+    ...rujukan,
+    bahan: rujukan.bahan.filter(
+      (item) => !(item.jenis === bahan.jenis && item.id === bahan.id),
+    ),
+  }
+}
+
+export function aturMom(
+  rujukan: RujukanRapat,
+  dokumen: { id: string; judul: string; kategori: string } | null,
+): RujukanRapat {
+  if (dokumen === null) return { ...rujukan, mom: null }
+  if (dokumen.kategori !== "mom") return rujukan
+  return { ...rujukan, mom: { id: dokumen.id, label: dokumen.judul } }
+}
+
+export function pasangAction(rujukan: RujukanRapat, id: string): RujukanRapat {
+  return id === "" || rujukan.actionIds.includes(id)
+    ? rujukan
+    : { ...rujukan, actionIds: [...rujukan.actionIds, id] }
+}
+
+export function lepasAction(rujukan: RujukanRapat, id: string): RujukanRapat {
+  return { ...rujukan, actionIds: rujukan.actionIds.filter((item) => item !== id) }
+}
+
 const sama = (
   item: PengecualianPertemuan,
   serieId: string,
@@ -679,6 +793,31 @@ export function batalkanKejadian(
   ]
 }
 
+export function perubahanSama(a: PerubahanKejadian, b: PerubahanKejadian): boolean {
+  return (
+    a.tanggal === b.tanggal &&
+    a.jam === b.jam &&
+    a.durasiMenit === b.durasiMenit &&
+    a.lokasi === b.lokasi &&
+    a.tautan === b.tautan
+  )
+}
+
+export function seriTakBerubah(seri: MeetingSeries, nilai: NilaiSeri): boolean {
+  const kunciPola = (pola: PolaRutin) => JSON.stringify(Object.entries(pola).sort())
+  return (
+    statusSeri(seri) === "aktif" &&
+    kunciPola(seri.pola) === kunciPola(nilai.pola) &&
+    seri.judul === nilai.judul &&
+    seri.mulai === nilai.mulai &&
+    seri.jam === nilai.jam &&
+    seri.durasiMenit === nilai.durasiMenit &&
+    seri.lokasi === nilai.lokasi &&
+    seri.tautan === nilai.tautan &&
+    seri.pengingatMenit === nilai.pengingatMenit
+  )
+}
+
 export function ubahKejadian(
   seri: MeetingSeries,
   pengecualian: readonly PengecualianPertemuan[],
@@ -687,13 +826,7 @@ export function ubahKejadian(
 ): PengecualianPertemuan[] {
   const bersih = pengecualian.filter((item) => !sama(item, seri.id, tanggalAsli))
   const versi = versiPada(seri, tanggalAsli)
-  const samaDenganRangkaian =
-    perubahan.tanggal === tanggalAsli &&
-    perubahan.jam === versi.jam &&
-    perubahan.durasiMenit === versi.durasiMenit &&
-    perubahan.lokasi === versi.lokasi &&
-    perubahan.tautan === versi.tautan
-  if (samaDenganRangkaian) return bersih
+  if (perubahanSama(perubahan, { ...versi, tanggal: tanggalAsli })) return bersih
   return [...bersih, { serieId: seri.id, tanggalAsli, jenis: "ubah", ...perubahan }]
 }
 
@@ -744,11 +877,11 @@ export function terapkanSeri(
 ): MeetingSeries {
   const baru = {
     ...seri,
-    ...nilai,
+    ...nilaiDari(nilai),
     aktif: true,
     dikonfirmasiPada: sekarang.toISOString(),
   }
-  if (seri.dikonfirmasiPada === null) return baru
+  if (seri.dikonfirmasiPada === null || seri.pola.tipe === "sekali") return baru
   const awal = awalBerlakuPerubahan(seri, pengecualian, sekarang)
   return {
     ...baru,
@@ -758,6 +891,7 @@ export function terapkanSeri(
 
 export interface NilaiFormSeri {
   judul: string
+  jenis: string
   tipePola: string
   hariMingguan: string
   hariSiklus: string
@@ -788,7 +922,11 @@ const TIPE_POLA: readonly TipePola[] = [
   "siklus",
   "bulanan-tanggal",
   "bulanan-urutan",
+  "sekali",
 ]
+const JENIS_RAPAT = Object.keys(jenisRapatLabel) as JenisRapat[]
+const BATAS_LOKASI = 120
+const BATAS_TAUTAN = 500
 const URUTAN_VALID = [1, 2, 3, 4, -1] as const
 const GALAT_BATAS_TANGGAL = "Tanggal harus antara tahun 1900 dan 2100."
 
@@ -820,7 +958,9 @@ function galatLokasiTautan(
 ): { lokasi?: string; tautan?: string } {
   const hasil: { lokasi?: string; tautan?: string } = {}
   const teksTautan = tautan.trim()
-  if (teksTautan) {
+  if (teksTautan.length > BATAS_TAUTAN) {
+    hasil.tautan = `Tautan maksimal ${BATAS_TAUTAN} karakter.`
+  } else if (teksTautan) {
     try {
       const alamat = new URL(teksTautan)
       if (alamat.protocol !== "https:" && alamat.protocol !== "http:") throw new Error()
@@ -828,7 +968,9 @@ function galatLokasiTautan(
       hasil.tautan = "Tautan harus berupa alamat web lengkap, mis. https://rapat.example/ruang."
     }
   }
-  if (!lokasi.trim() && !teksTautan) {
+  if (lokasi.trim().length > BATAS_LOKASI) {
+    hasil.lokasi = `Lokasi maksimal ${BATAS_LOKASI} karakter.`
+  } else if (!lokasi.trim() && !teksTautan) {
     hasil.lokasi = "Isi lokasi atau tautan rapat."
   }
   return hasil
@@ -839,12 +981,15 @@ export type KolomFormKejadian = keyof NilaiFormKejadian
 
 export function validasiFormSeri(nilai: NilaiFormSeri): {
   galat: GalatForm<KolomFormSeri>
-  hasil: NilaiSeri | null
+  hasil: (NilaiSeri & { jenis: JenisRapat }) | null
 } {
   const galat: GalatForm<KolomFormSeri> = {}
   const judul = nilai.judul.trim()
   if (!judul) galat.judul = "Judul rapat wajib diisi."
   else if (judul.length > 80) galat.judul = "Judul maksimal 80 karakter."
+
+  const jenis = JENIS_RAPAT.find((item) => item === nilai.jenis)
+  if (!jenis) galat.jenis = "Pilih jenis rapat."
 
   const tipe = TIPE_POLA.find((item) => item === nilai.tipePola)
   let pola: PolaRutin | null = null
@@ -873,13 +1018,19 @@ export function validasiFormSeri(nilai: NilaiFormSeri): {
     if (urutan !== undefined && hari !== null && hari >= 1 && hari <= 7) {
       pola = { tipe, urutan, hari }
     }
+  } else if (tipe === "sekali") {
+    pola = { tipe }
   } else {
     galat.tipePola = "Pilih pola pengulangan."
   }
 
   const mulai = parseTanggalInput(nilai.mulai)
-  if (!mulai) galat.mulai = "Tanggal mulai wajib diisi dengan tanggal yang ada."
-  else if (!tanggalDalamBatas(mulai)) galat.mulai = GALAT_BATAS_TANGGAL
+  if (!mulai) {
+    galat.mulai =
+      tipe === "sekali"
+        ? "Tanggal wajib diisi dengan tanggal yang ada."
+        : "Tanggal mulai wajib diisi dengan tanggal yang ada."
+  } else if (!tanggalDalamBatas(mulai)) galat.mulai = GALAT_BATAS_TANGGAL
 
   const waktu = galatJamDurasi(nilai.jam, nilai.durasi)
   if (waktu.jam) galat.jam = waktu.jam
@@ -893,18 +1044,20 @@ export function validasiFormSeri(nilai: NilaiFormSeri): {
     nilai.pengingat === "" ? null : bilanganBulat(nilai.pengingat)
   if (
     nilai.pengingat !== "" &&
-    !opsiPengingat.some((opsi) => opsi.menit === pengingatMenit)
+    (pengingatMenit === null ||
+      !opsiPengingat.some((opsi) => opsi.menit === pengingatMenit))
   ) {
     galat.pengingat = "Pilih salah satu pilihan pengingat."
   }
 
-  if (Object.keys(galat).length > 0 || !pola || !mulai || !waktu.nilai) {
+  if (Object.keys(galat).length > 0 || !jenis || !pola || !mulai || !waktu.nilai) {
     return { galat, hasil: null }
   }
   return {
     galat,
     hasil: {
       judul,
+      jenis,
       pola,
       mulai,
       jam: waktu.nilai.jam,
@@ -950,6 +1103,7 @@ export function nilaiFormSeri(seri: MeetingSeries): NilaiFormSeri {
   const { pola } = seri
   return {
     judul: seri.judul,
+    jenis: seri.jenis,
     tipePola: pola.tipe,
     hariMingguan: pola.tipe === "mingguan" ? String(pola.hari) : "5",
     hariSiklus: pola.tipe === "siklus" ? String(pola.hariSiklus) : "14",
@@ -962,5 +1116,76 @@ export function nilaiFormSeri(seri: MeetingSeries): NilaiFormSeri {
     lokasi: seri.lokasi,
     tautan: seri.tautan ?? "",
     pengingat: seri.pengingatMenit === null ? "" : String(seri.pengingatMenit),
+  }
+}
+
+export function nilaiFormBaru(sekali: boolean, hariIni: KunciTanggal): NilaiFormSeri {
+  return {
+    judul: "",
+    jenis: "",
+    tipePola: sekali ? "sekali" : "mingguan",
+    hariMingguan: "5",
+    hariSiklus: "14",
+    tanggalBulanan: "1",
+    urutan: "-1",
+    hariUrutan: "5",
+    mulai: sekali ? "" : hariIni,
+    jam: "",
+    durasi: "60",
+    lokasi: "",
+    tautan: "",
+    pengingat: "15",
+  }
+}
+
+export function rapatSudahLewat(
+  nilai: Pick<NilaiSeri, "mulai" | "jam" | "durasiMenit">,
+  sekarang: Date,
+): boolean {
+  return (
+    tanggalDariKunci(nilai.mulai, nilai.jam).getTime() + nilai.durasiMenit * MENIT_MS <=
+    sekarang.getTime()
+  )
+}
+
+export function idSeriDipakai(
+  rangkaian: readonly MeetingSeries[],
+  rujukan: Readonly<Record<string, RujukanRapat>>,
+): Set<string> {
+  return new Set([
+    ...rangkaian.map((seri) => seri.id),
+    ...Object.keys(rujukan).map((id) => id.slice(0, id.lastIndexOf("@"))),
+  ])
+}
+
+export function idSeriBaru(judul: string, dipakai: ReadonlySet<string>): string {
+  const slug = judul
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, 40)
+    .replace(/^-+|-+$/g, "")
+  const dasar = `s-${slug || "rapat"}`
+  const bentrok = (id: string) => dipakai.has(id) || /-v\d+$/.test(id)
+  if (!bentrok(dasar)) return dasar
+  for (let urutan = 2; ; urutan += 1) {
+    const id = `${dasar}-${urutan}`
+    if (!bentrok(id)) return id
+  }
+}
+
+export function buatSeri(
+  jenis: JenisRapat,
+  nilai: NilaiSeri,
+  sekarang: Date,
+  dipakai: ReadonlySet<string>,
+): MeetingSeries {
+  return {
+    ...nilaiDari(nilai),
+    id: idSeriBaru(nilai.judul, dipakai),
+    jenis,
+    aktif: true,
+    dikonfirmasiPada: sekarang.toISOString(),
   }
 }

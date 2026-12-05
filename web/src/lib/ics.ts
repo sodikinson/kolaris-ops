@@ -63,7 +63,7 @@ function stempelUtc(waktu: Date): string {
   return waktu.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z")
 }
 
-function aturanUlang(pola: PolaRutin): string {
+function aturanUlang(pola: Exclude<PolaRutin, { tipe: "sekali" }>): string {
   switch (pola.tipe) {
     case "mingguan":
       return `FREQ=WEEKLY;BYDAY=${KODE_HARI[pola.hari - 1]}`
@@ -143,6 +143,17 @@ function barisSegmen(
       (segmen.dari === null || item.tanggalAsli >= segmen.dari) &&
       (segmen.sampaiSebelum === null || item.tanggalAsli < segmen.sampaiSebelum),
   )
+  if (nilai.pola.tipe === "sekali") {
+    const [pengecualianSatu] = milikSegmen
+    if (pengecualianSatu?.jenis === "batal") return []
+    return barisPertemuan(
+      seri,
+      uid,
+      pengecualianSatu ? { ...nilai, ...pengecualianSatu } : { ...nilai, tanggal: pertama },
+      stempel,
+      [],
+    )
+  }
   const dibatalkan = milikSegmen
     .filter((item) => item.jenis === "batal")
     .map((item) => waktuLokal(item.tanggalAsli, nilai.jam))
@@ -205,6 +216,26 @@ const ZONA_WAKTU = [
   "END:STANDARD",
   "END:VTIMEZONE",
 ]
+
+export function ringkasIcs(
+  rangkaian: readonly MeetingSeries[],
+  pengecualian: readonly PengecualianPertemuan[],
+): { rangkaian: number; sekali: number; pengecualian: number } {
+  const aktif = rangkaian.filter((seri) => seri.aktif)
+  const berulang = aktif.filter((seri) => seri.pola.tipe !== "sekali")
+  return {
+    rangkaian: berulang.length,
+    sekali: aktif.filter(
+      (seri) =>
+        seri.pola.tipe === "sekali" &&
+        !pengecualianBerlaku(seri, pengecualian).some((item) => item.jenis === "batal"),
+    ).length,
+    pengecualian: berulang.reduce(
+      (total, seri) => total + pengecualianBerlaku(seri, pengecualian).length,
+      0,
+    ),
+  }
+}
 
 export function bangunIcs(
   rangkaian: readonly MeetingSeries[],

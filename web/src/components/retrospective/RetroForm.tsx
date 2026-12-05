@@ -13,6 +13,7 @@ import type { BagianForm, Bukti, FormRetro } from "@/fixtures/retro"
 import { formatTanggalJam } from "@/lib/format"
 import { buktiMeta, formSama, urutanBukti } from "@/lib/retro"
 import BuktiBadge from "./BuktiBadge"
+import { TEKS_MODE_CONTOH } from "./bantu"
 
 const bagian: { kunci: BagianForm; judul: string; petunjuk: string }[] = [
   { kunci: "pencapaian", judul: "Pencapaian", petunjuk: "Hasil yang tercapai minggu ini." },
@@ -63,20 +64,24 @@ export default function RetroForm({
 
   const simpan = () => {
     if (!berubah) {
-      setPesan({
-        tone: "info",
-        judul: "Tidak ada perubahan",
-        isi: disimpanPada
-          ? `Retro ${rentang} sama dengan yang disimpan ${formatTanggalJam(disimpanPada)}.`
-          : `Retro ${rentang} masih kosong, belum ada yang disimpan.`,
-      })
+      setPesan((lama) =>
+        lama?.tone === "success"
+          ? lama
+          : {
+              tone: "info",
+              judul: "Tidak ada perubahan",
+              isi: disimpanPada
+                ? `Retro ${rentang} sama dengan yang disimpan ${formatTanggalJam(disimpanPada)}.`
+                : `Retro ${rentang} masih kosong, belum ada yang disimpan.`,
+            },
+      )
       return
     }
     onSimpan()
     setPesan({
       tone: "success",
       judul: "Retro disimpan",
-      isi: `Retro ${rentang} disimpan ${formatTanggalJam(sekarang)}. Mode contoh: perubahan hanya tersimpan selama halaman ini terbuka.`,
+      isi: `Retro ${rentang} disimpan ${formatTanggalJam(sekarang)}. ${TEKS_MODE_CONTOH}`,
     })
   }
 

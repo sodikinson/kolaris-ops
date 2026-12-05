@@ -1,29 +1,63 @@
 import * as React from "react"
-import { ArrowRight } from "lucide-react"
+import { ArrowRight, Plus } from "lucide-react"
 import {
   DataState,
   Field,
   Notice,
+  RadioCard,
   SectionCard,
   SourceStamp,
   ToneBadge,
 } from "@/components/data"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import type { Baseline, JenisPerubahan, PerubahanScope } from "@/fixtures/retro"
+import type {
+  Baseline,
+  JenisPerubahan,
+  PerubahanScope,
+  WeeklyReview,
+} from "@/fixtures/retro"
 import { formatAngka, formatTanggalJam } from "@/lib/format"
-import { kelompokPerubahan } from "@/lib/retro"
+import {
+  batasTenggat,
+  catatPerubahan,
+  kelompokPerubahan,
+  komitmenBisaDiubah,
+  maksTeks,
+  tenggatEfektif,
+  validasiPerubahan,
+  type DraftPerubahan,
+} from "@/lib/retro"
 import BuktiBadge from "./BuktiBadge"
-import { namaOrang, tanggalKunci, TiketDaftar } from "./bantu"
+import DialogForm from "./DialogForm"
+import {
+  berubah,
+  namaOrang,
+  orangUrut,
+  petunjukPanjang,
+  tanggalKunci,
+  TEKS_MODE_CONTOH,
+  TiketDaftar,
+  usePembuka,
+} from "./bantu"
+
+const draftAwal: DraftPerubahan = {
+  jenis: "tambahan",
+  judul: "",
+  picId: "",
+  tiket: "",
+  komitmenId: "",
+  tenggat: "",
+  alasan: "",
+}
 
 const grup: {
   jenis: JenisPerubahan
@@ -69,33 +103,33 @@ function teksJadwal(item: PerubahanScope) {
 }
 
 export interface PerubahanScopeSectionProps {
+  review: Pick<WeeklyReview, "mulai" | "selesai">
   baseline: Baseline | null
   perubahan: readonly PerubahanScope[]
   sekarang: Date
   onKonfirmasiAlasan: (perubahanId: string, alasan: string) => void
+  onCatat: (daftar: PerubahanScope[]) => void
   index?: number
 }
 
 export default function PerubahanScopeSection({
+  review,
   baseline,
   perubahan,
   sekarang,
   onKonfirmasiAlasan,
+  onCatat,
   index,
 }: PerubahanScopeSectionProps) {
   const [sasaranId, setSasaranId] = React.useState<string | null>(null)
   const [terbuka, setTerbuka] = React.useState(false)
   const [alasan, setAlasan] = React.useState("")
-  const [disentuh, setDisentuh] = React.useState(false)
-  const [gagal, setGagal] = React.useState(0)
-  const [pesan, setPesan] = React.useState<string | null>(null)
-  const pembukaRef = React.useRef<HTMLElement | null>(null)
+  const [pesan, setPesan] = React.useState<{ judul: string; isi: string } | null>(null)
+  const [catatTerbuka, setCatatTerbuka] = React.useState(false)
+  const [draft, setDraft] = React.useState(draftAwal)
   const kartuRef = React.useRef<HTMLDivElement>(null)
-  const alasanRef = React.useRef<HTMLTextAreaElement>(null)
-
-  React.useEffect(() => {
-    if (gagal > 0) alasanRef.current?.focus()
-  }, [gagal])
+  const konfirmasi = usePembuka(kartuRef)
+  const catat = usePembuka(kartuRef)
 
   const sasaran = perubahan.find((item) => item.id === sasaranId) ?? null
   const galat = alasan.trim() === "" ? "Tulis alasan perubahan sebelum menyimpan." : undefined
@@ -106,25 +140,59 @@ export default function PerubahanScopeSection({
     .at(-1)
 
   const buka = (item: PerubahanScope) => {
-    pembukaRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    konfirmasi.ingat()
     setAlasan("")
-    setDisentuh(false)
-    setGagal(0)
     setSasaranId(item.id)
     setTerbuka(true)
   }
 
   const simpan = () => {
-    setDisentuh(true)
     if (!sasaran) return
-    if (galat) {
-      setGagal((nilai) => nilai + 1)
-      return
-    }
     onKonfirmasiAlasan(sasaran.id, alasan.trim())
     setTerbuka(false)
-    setPesan(`Alasan untuk ${sasaran.tiket.join(", ")} dicatat ${formatTanggalJam(sekarang)} sebagai catatan manual.`)
+    setPesan({
+      judul: "Alasan dikonfirmasi",
+      isi: `Alasan untuk ${sasaran.tiket.join(", ")} dicatat ${formatTanggalJam(sekarang)} sebagai catatan manual. ${TEKS_MODE_CONTOH}`,
+    })
+  }
+
+  const pilihan = baseline
+    ? komitmenBisaDiubah(baseline, perubahan).sort(
+        (a, b) =>
+          namaOrang(a.picId).localeCompare(namaOrang(b.picId), "id") ||
+          tenggatEfektif(a, perubahan).localeCompare(tenggatEfektif(b, perubahan)) ||
+          a.id.localeCompare(b.id),
+      )
+    : []
+  const tersisih = baseline ? baseline.komitmen.length - pilihan.length : 0
+  const komitmenDraft = baseline?.komitmen.find((item) => item.id === draft.komitmenId)
+  const galatCatat = baseline ? validasiPerubahan(draft, baseline, perubahan, review) : {}
+  const rentang = batasTenggat(review, review.mulai)
+  const tambahan = draft.jenis === "tambahan"
+
+  const bukaCatat = () => {
+    catat.ingat()
+    setDraft(draftAwal)
+    setCatatTerbuka(true)
+  }
+
+  const simpanCatat = () => {
+    const daftar = catatPerubahan(perubahan, draft, baseline, review, sekarang)
+    if (!daftar || !baseline) return
+    onCatat(daftar)
+    setCatatTerbuka(false)
+    const baru = daftar.at(-1)!
+    const judul = grup.find((item) => item.jenis === baru.jenis)!.judul
+    const efek =
+      baru.jenis === "tambahan"
+        ? "Tidak masuk penyebut"
+        : baru.jenis === "jadwal-ulang"
+          ? `Tenggat ${tanggalKunci(baru.tenggatLama!)} menjadi ${tanggalKunci(baru.tenggat!)}, tetap dihitung di penyebut`
+          : "Tetap dihitung di penyebut"
+    setPesan({
+      judul: `${judul} dicatat`,
+      isi: `${baru.tiket.length > 0 ? `${baru.tiket.join(", ")} · ` : ""}${baru.judul} (${namaOrang(baru.picId)}) dicatat ${formatTanggalJam(sekarang)} sebagai catatan manual. ${efek}: penyebut pemenuhan komitmen tetap ${formatAngka(baseline.komitmen.length)}. ${TEKS_MODE_CONTOH}`,
+    })
   }
 
   return (
@@ -134,6 +202,14 @@ export default function PerubahanScopeSection({
       title="Perubahan scope"
       description="Perubahan setelah baseline Senin, dipisah menurut jenisnya, dengan alasan dan waktu konfirmasi."
       divider
+      action={
+        baseline ? (
+          <Button type="button" variant="outline" size="sm" onClick={bukaCatat}>
+            <Plus />
+            Catat perubahan
+          </Button>
+        ) : undefined
+      }
       footer={
         <SourceStamp
           source="Jira dan konfirmasi Ari"
@@ -149,20 +225,21 @@ export default function PerubahanScopeSection({
           kind="kosong"
           variant="inline"
           title="Perubahan scope belum bisa dibedakan."
-          description="Tanpa baseline Senin tidak ada patokan untuk memisahkan tambahan, pembatalan, dan penjadwalan ulang."
+          description="Tanpa baseline Senin tidak ada patokan untuk memisahkan tambahan, pembatalan, dan penjadwalan ulang. Rekam baseline di bagian Baseline Senin untuk mulai mencatat."
         />
       ) : (
         <div className="flex flex-col gap-6">
           {pesan ? (
             <Notice
               tone="success"
-              title="Alasan dikonfirmasi"
+              title={pesan.judul}
+              className="wrap-anywhere"
               onDismiss={() => {
                 setPesan(null)
                 kartuRef.current?.focus()
               }}
             >
-              {pesan}
+              {pesan.isi}
             </Notice>
           ) : null}
           {grup.map(({ jenis, judul, keterangan, kosong }) => {
@@ -186,7 +263,7 @@ export default function PerubahanScopeSection({
                         className="flex items-start justify-between gap-4 px-4 py-3"
                       >
                         <div className="min-w-0 flex-1">
-                          <p className="text-body font-medium text-foreground">
+                          <p className="text-body font-medium text-foreground wrap-anywhere">
                             <TiketDaftar tiket={item.tiket} tautan className="mr-1.5 text-small" />
                             {item.judul}
                           </p>
@@ -230,56 +307,203 @@ export default function PerubahanScopeSection({
         </div>
       )}
 
-      <Dialog open={terbuka} onOpenChange={setTerbuka}>
-        <DialogContent
-          className="grid-cols-[minmax(0,1fr)] sm:max-w-lg"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault()
-            const pembuka = pembukaRef.current
-            if (pembuka?.isConnected) pembuka.focus()
-            else kartuRef.current?.focus()
-          }}
+      {sasaran ? (
+        <DialogForm
+          open={terbuka}
+          onOpenChange={setTerbuka}
+          judul="Konfirmasi alasan perubahan"
+          deskripsi={`${sasaran.tiket.join(", ")} · ${sasaran.judul} (${namaOrang(sasaran.picId)}). Alasan dicatat sebagai catatan manual dengan waktu ${formatTanggalJam(sekarang)}.`}
+          kotor={alasan !== ""}
+          galat={galat ? { alasan: galat } : {}}
+          simpan="Simpan alasan"
+          onSimpan={simpan}
+          onCloseAutoFocus={konfirmasi.kembalikan}
         >
-          {sasaran ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>Konfirmasi alasan perubahan</DialogTitle>
-                <DialogDescription>
-                  {sasaran.tiket.join(", ")} · {sasaran.judul} (
-                  {namaOrang(sasaran.picId)}). Alasan dicatat sebagai catatan
-                  manual dengan waktu {formatTanggalJam(sekarang)}.
-                </DialogDescription>
-              </DialogHeader>
-              {gagal > 0 && galat ? (
-                <Notice tone="danger" title="Alasan belum bisa disimpan" />
-              ) : null}
-              <Field label="Alasan perubahan" error={disentuh ? galat : undefined}>
-                {(control) => (
-                  <Textarea
-                    {...control}
-                    ref={alasanRef}
-                    value={alasan}
-                    onChange={(event) => setAlasan(event.target.value)}
-                    onBlur={() => setDisentuh(true)}
-                    placeholder="Mengapa perubahan ini terjadi?"
-                    rows={3}
-                  />
-                )}
-              </Field>
-              <DialogFooter>
-                <DialogClose asChild>
-                  <Button type="button" variant="outline">
-                    Batal
-                  </Button>
-                </DialogClose>
-                <Button type="button" onClick={simpan}>
-                  Simpan alasan
-                </Button>
-              </DialogFooter>
-            </>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+          {(tampil) => (
+            <Field label="Alasan perubahan" error={tampil("alasan")}>
+              {(control) => (
+                <Textarea
+                  {...control}
+                  aria-required="true"
+                  value={alasan}
+                  onChange={(event) => setAlasan(event.target.value)}
+                  placeholder="Mengapa perubahan ini terjadi?"
+                  rows={3}
+                />
+              )}
+            </Field>
+          )}
+        </DialogForm>
+      ) : null}
+
+      <DialogForm
+        open={catatTerbuka}
+        onOpenChange={setCatatTerbuka}
+        judul="Catat perubahan scope"
+        deskripsi={`Perubahan setelah baseline Senin. Waktu konfirmasi ${formatTanggalJam(sekarang)}, dicatat sebagai catatan manual.`}
+        kotor={berubah(draft, draftAwal)}
+        galat={galatCatat}
+        simpan="Simpan perubahan"
+        onSimpan={simpanCatat}
+        onCloseAutoFocus={catat.kembalikan}
+      >
+        {(tampil) => (
+          <>
+            <fieldset className="flex min-w-0 flex-col gap-2">
+              <legend className="mb-1.5 text-small font-medium">Jenis perubahan</legend>
+              {grup.map(({ jenis, judul, keterangan }) => (
+                <RadioCard
+                  key={jenis}
+                  name="jenis-perubahan"
+                  value={jenis}
+                  checked={draft.jenis === jenis}
+                  onChange={() => setDraft({ ...draft, jenis })}
+                >
+                  <span className="text-body font-medium text-foreground">{judul}</span>
+                  <span className="text-small text-muted-foreground">{keterangan}</span>
+                </RadioCard>
+              ))}
+            </fieldset>
+            {tambahan ? (
+              <>
+                <Field
+                  label="Judul tambahan"
+                  hint={petunjukPanjang(maksTeks.judul)}
+                  error={tampil("judul")}
+                >
+                  {(control) => (
+                    <Input
+                      {...control}
+                      aria-required="true"
+                      value={draft.judul}
+                      onChange={(event) => setDraft({ ...draft, judul: event.target.value })}
+                      placeholder="Hasil atau tiket baru setelah baseline"
+                    />
+                  )}
+                </Field>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-4">
+                  <Field label="PIC" error={tampil("picId")}>
+                    {(control) => (
+                      <Select
+                        required
+                        value={draft.picId}
+                        onValueChange={(picId) => setDraft({ ...draft, picId })}
+                      >
+                        <SelectTrigger {...control} className="w-full">
+                          <SelectValue placeholder="Pilih PIC" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {orangUrut.map((orang) => (
+                            <SelectItem key={orang.id} value={orang.id}>
+                              {orang.nama}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </Field>
+                  <Field label="Tenggat" error={tampil("tenggat")}>
+                    {(control) => (
+                      <Input
+                        {...control}
+                        type="date"
+                        aria-required="true"
+                        min={rentang.min}
+                        max={rentang.maks}
+                        value={draft.tenggat}
+                        onChange={(event) => setDraft({ ...draft, tenggat: event.target.value })}
+                      />
+                    )}
+                  </Field>
+                </div>
+                <Field
+                  label="Tiket terkait (opsional)"
+                  hint="Contoh: ATL-118, dipisah koma."
+                  error={tampil("tiket")}
+                >
+                  {(control) => (
+                    <Input
+                      {...control}
+                      value={draft.tiket}
+                      onChange={(event) => setDraft({ ...draft, tiket: event.target.value })}
+                    />
+                  )}
+                </Field>
+              </>
+            ) : (
+              <>
+                <Field
+                  label="Komitmen awal"
+                  hint={
+                    tersisih > 0
+                      ? `${formatAngka(tersisih)} komitmen tidak ditampilkan karena sudah dikonfirmasi selesai atau dibatalkan.`
+                      : undefined
+                  }
+                  error={tampil("komitmenId")}
+                >
+                  {(control) => (
+                    <Select
+                      required
+                      value={draft.komitmenId}
+                      onValueChange={(komitmenId) => setDraft({ ...draft, komitmenId })}
+                    >
+                      <SelectTrigger {...control} className="w-full">
+                        <SelectValue placeholder="Pilih komitmen dari baseline" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {pilihan.map((item) => (
+                          <SelectItem key={item.id} value={item.id}>
+                            {namaOrang(item.picId)} · {item.hasil}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </Field>
+                {draft.jenis === "jadwal-ulang" ? (
+                  <Field
+                    label="Tenggat baru"
+                    hint={
+                      komitmenDraft
+                        ? `Tenggat sekarang ${tanggalKunci(tenggatEfektif(komitmenDraft, perubahan))}; tenggat lama tetap tersimpan.`
+                        : undefined
+                    }
+                    error={tampil("tenggat")}
+                  >
+                    {(control) => (
+                      <Input
+                        {...control}
+                        type="date"
+                        aria-required="true"
+                        min={rentang.min}
+                        max={rentang.maks}
+                        value={draft.tenggat}
+                        onChange={(event) => setDraft({ ...draft, tenggat: event.target.value })}
+                      />
+                    )}
+                  </Field>
+                ) : null}
+              </>
+            )}
+            <Field
+              label="Alasan perubahan"
+              hint={petunjukPanjang(maksTeks.alasan)}
+              error={tampil("alasan")}
+            >
+              {(control) => (
+                <Textarea
+                  {...control}
+                  aria-required="true"
+                  value={draft.alasan}
+                  onChange={(event) => setDraft({ ...draft, alasan: event.target.value })}
+                  placeholder="Mengapa perubahan ini terjadi?"
+                  rows={3}
+                />
+              )}
+            </Field>
+          </>
+        )}
+      </DialogForm>
     </SectionCard>
   )
 }

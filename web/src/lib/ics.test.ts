@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { SEKARANG } from "../fixtures/clock.ts"
 import { pengecualianRapat, rangkaianRapat } from "../fixtures/meetings.ts"
-import { bangunIcs, escapeTeks, lipatBaris, uidSeri } from "./ics.ts"
+import { bangunIcs, escapeTeks, lipatBaris, ringkasIcs, uidSeri } from "./ics.ts"
 import {
   batalkanKejadian,
   nilaiFormSeri,
@@ -323,4 +323,150 @@ test("pertemuan yang berakhir tepat tengah malam memakai DTEND di hari berikutny
   const [, ubah] = peristiwa(bangunIcs([malam], pengecualian, SEKARANG))
   assert.ok(ubah?.includes("DTSTART;TZID=Asia/Jakarta:20261231T223000"))
   assert.ok(ubah?.includes("DTEND;TZID=Asia/Jakarta:20270101T000000"))
+})
+
+const sekali = (ubah: Partial<MeetingSeries> = {}): MeetingSeries => ({
+  id: "s-vendor-barcode",
+  judul: "Rapat vendor pemindai barcode",
+  jenis: "sprint-review",
+  pola: { tipe: "sekali" },
+  mulai: "2026-12-03",
+  jam: "11:00",
+  durasiMenit: 60,
+  lokasi: "Ruang rapat lantai 3",
+  tautan: "https://rapat.example/vendor",
+  pengingatMenit: 15,
+  aktif: true,
+  dikonfirmasiPada: SEKARANG.toISOString(),
+  ...ubah,
+})
+
+test("rapat sekali diekspor sebagai satu VEVENT tanpa RRULE, dengan zona waktu dan alarm", () => {
+  const ics = bangunIcs([sekali()], [], SEKARANG)
+  const semua = peristiwa(ics)
+  assert.equal(semua.length, 1)
+  const [rapat] = semua
+  assert.ok(rapat)
+  assert.ok(barisIcs(ics).includes("BEGIN:VTIMEZONE"))
+  assert.ok(barisIcs(ics).includes("TZID:Asia/Jakarta"))
+  assert.ok(rapat.includes("UID:s-vendor-barcode@kolaris-ops.local"))
+  assert.ok(rapat.includes("DTSTART;TZID=Asia/Jakarta:20261203T110000"))
+  assert.ok(rapat.includes("DTEND;TZID=Asia/Jakarta:20261203T120000"))
+  assert.ok(rapat.includes("SUMMARY:Rapat vendor pemindai barcode"))
+  assert.ok(rapat.includes("LOCATION:Ruang rapat lantai 3"))
+  assert.ok(rapat.includes("URL:https://rapat.example/vendor"))
+  assert.ok(!rapat.some((baris) => /^(RRULE|EXDATE|RECURRENCE-ID)/.test(baris)))
+  const awal = rapat.indexOf("BEGIN:VALARM")
+  assert.deepEqual(rapat.slice(awal, awal + 5), [
+    "BEGIN:VALARM",
+    "ACTION:DISPLAY",
+    "TRIGGER:-PT15M",
+    "DESCRIPTION:Rapat vendor pemindai barcode",
+    "END:VALARM",
+  ])
+  assert.ok(ics.endsWith("END:VCALENDAR\r\n"))
+  assert.ok(!/(^|[^\r])\n/.test(ics), "ada LF tanpa CR")
+})
+
+test("rapat sekali tanpa pengingat tidak punya VALARM", () => {
+  const [rapat] = peristiwa(bangunIcs([sekali({ pengingatMenit: null })], [], SEKARANG))
+  assert.ok(rapat && !rapat.some((baris) => baris.includes("VALARM")))
+})
+
+test("rapat sekali yang dipindah diekspor sebagai satu VEVENT pada waktu barunya, bukan RECURRENCE-ID", () => {
+  const dasar = sekali()
+  const pengecualian = ubahKejadian(dasar, [], "2026-12-03", {
+    tanggal: "2026-12-08",
+    jam: "13:30",
+    durasiMenit: 45,
+    lokasi: "Rapat daring",
+    tautan: null,
+  })
+  const semua = peristiwa(bangunIcs([dasar], pengecualian, SEKARANG))
+  assert.equal(semua.length, 1)
+  const [rapat] = semua
+  assert.ok(rapat)
+  assert.ok(rapat.includes("UID:s-vendor-barcode@kolaris-ops.local"))
+  assert.ok(rapat.includes("DTSTART;TZID=Asia/Jakarta:20261208T133000"))
+  assert.ok(rapat.includes("DTEND;TZID=Asia/Jakarta:20261208T141500"))
+  assert.ok(rapat.includes("LOCATION:Rapat daring"))
+  assert.ok(!rapat.some((baris) => /^(RRULE|EXDATE|RECURRENCE-ID|URL)/.test(baris)))
+  assert.ok(rapat.includes("TRIGGER:-PT15M"))
+})
+
+test("rapat sekali yang dibatalkan tidak diekspor, sama seperti pertemuan rangkaian yang dibatalkan", () => {
+  const dasar = sekali()
+  const batal = batalkanKejadian([], { serieId: dasar.id, tanggalAsli: "2026-12-03" })
+  const ics = bangunIcs([dasar], batal, SEKARANG)
+  assert.equal(peristiwa(ics).length, 0)
+  assert.ok(!ics.includes("Rapat vendor"))
+  assert.ok(ics.includes("BEGIN:VTIMEZONE"))
+
+  const bersama = peristiwa(
+    bangunIcs([...rangkaianRapat, dasar], [...pengecualianRapat, ...batal], SEKARANG),
+  )
+  assert.equal(bersama.length, peristiwa(bangunIcs(rangkaianRapat, pengecualianRapat, SEKARANG)).length)
+  assert.ok(!bersama.some((item) => item.includes("SUMMARY:Rapat vendor pemindai barcode")))
+})
+
+test("rapat sekali di samping rangkaian: satu VEVENT sendiri dengan UID unik, rangkaian tidak berubah", () => {
+  const sebelum = bangunIcs(rangkaianRapat, pengecualianRapat, SEKARANG)
+  const sesudah = bangunIcs([...rangkaianRapat, sekali()], pengecualianRapat, SEKARANG)
+  const semua = peristiwa(sesudah)
+  assert.equal(semua.length, peristiwa(sebelum).length + 1)
+  assert.equal(semua.filter((item) => item.some((baris) => baris.startsWith("RRULE"))).length, 6)
+  const induk = semua.filter((item) => !item.some((baris) => baris.startsWith("RECURRENCE-ID")))
+  assert.equal(induk.length, 7)
+  assert.equal(
+    new Set(induk.map((item) => item.find((baris) => baris.startsWith("UID:")))).size,
+    7,
+  )
+  const tanpaSekali = peristiwa(sesudah).filter((item) => !item.includes("SUMMARY:Rapat vendor pemindai barcode"))
+  assert.deepEqual(tanpaSekali, peristiwa(sebelum))
+})
+
+test("rapat sekali yang belum aktif tidak diekspor", () => {
+  assert.equal(
+    peristiwa(bangunIcs([sekali({ aktif: false, dikonfirmasiPada: null })], [], SEKARANG)).length,
+    0,
+  )
+})
+
+test("ringkasan ekspor memisahkan rangkaian dan rapat sekali, dan cocok dengan isi berkas", () => {
+  const semua = [...rangkaianRapat, sekali(), sekali({ id: "s-rapat-lain", mulai: "2026-12-08" })]
+  const ringkas = ringkasIcs(semua, pengecualianRapat)
+  const berkas = peristiwa(bangunIcs(semua, pengecualianRapat, SEKARANG))
+  const induk = berkas.filter((item) => !item.some((baris) => baris.startsWith("RECURRENCE-ID")))
+  assert.equal(ringkas.rangkaian, induk.filter((item) => item.some((baris) => baris.startsWith("RRULE"))).length)
+  assert.equal(ringkas.sekali, induk.filter((item) => !item.some((baris) => baris.startsWith("RRULE"))).length)
+  assert.equal(ringkas.rangkaian, 6)
+  assert.equal(ringkas.sekali, 2)
+
+  const dibatalkan = batalkanKejadian(pengecualianRapat, { serieId: "s-vendor-barcode", tanggalAsli: "2026-12-03" })
+  const sesudahBatal = ringkasIcs(semua, dibatalkan)
+  assert.equal(sesudahBatal.sekali, 1)
+  assert.equal(sesudahBatal.rangkaian, 6)
+  assert.equal(sesudahBatal.pengecualian, ringkas.pengecualian)
+
+  const dipindah = ubahKejadian(sekali(), pengecualianRapat, "2026-12-03", {
+    tanggal: "2026-12-04",
+    jam: "09:00",
+    durasiMenit: 30,
+    lokasi: "Rapat daring",
+    tautan: null,
+  })
+  assert.equal(ringkasIcs([...rangkaianRapat, sekali()], dipindah).pengecualian, ringkas.pengecualian)
+  assert.equal(ringkasIcs([...rangkaianRapat, sekali({ aktif: false })], pengecualianRapat).sekali, 0)
+})
+
+test("menerapkan nilai ke rapat sekali menghasilkan tetap satu VEVENT tanpa RRULE", () => {
+  const asal = sekali({ mulai: "2026-12-10" })
+  const { hasil } = validasiFormSeri({ ...nilaiFormSeri(asal), mulai: "2026-12-15" })
+  assert.ok(hasil)
+  const baru = terapkanSeri(asal, hasil, SEKARANG, [])
+  const berkas = peristiwa(bangunIcs([baru], [], SEKARANG))
+  assert.equal(berkas.length, 1)
+  assert.ok(berkas[0]?.includes("DTSTART;TZID=Asia/Jakarta:20261215T110000"))
+  assert.ok(berkas[0]?.includes("UID:s-vendor-barcode@kolaris-ops.local"))
+  assert.ok(!berkas[0]?.some((baris) => baris.startsWith("RRULE")))
 })

@@ -51,5 +51,24 @@ const hasActions = Astro.slots.has("actions")
         </main>
       </div>
     </div>
+    <script>
+      // Enter yang ditahan mengulang keydown: tanpa ini satu tekanan panjang mengirim form berkali-kali atau memilih opsi pertama Select.
+      // Baris baru di textarea hanya boleh berulang bila tekanan dimulai di textarea itu, bukan saat fokus pindah ke sana di tengah tekanan.
+      let awalEnter: EventTarget | null = null
+      document.addEventListener(
+        "keydown",
+        (event) => {
+          if (event.key !== "Enter") return
+          if (!event.repeat) {
+            awalEnter = event.target
+            return
+          }
+          if (event.target instanceof HTMLTextAreaElement && event.target === awalEnter) return
+          event.preventDefault()
+          event.stopPropagation()
+        },
+        true,
+      )
+    </script>
   </body>
 </html>

@@ -11,6 +11,8 @@ import { Input } from "@/components/ui/input"
 import { formatHariTanggal } from "@/lib/format"
 import {
   BATAS_TANGGAL,
+  labelPengingat,
+  pengingatLewatSebelumMulai,
   pindahKeLampau,
   validasiFormKejadian,
   type Kejadian,
@@ -63,8 +65,10 @@ export default function IsiFormKejadian({
         <DialogTitle>Edit pertemuan ini</DialogTitle>
         <DialogDescription>
           {kejadian.judul}, semula{" "}
-          {formatHariTanggal(tanggalDariKunci(kejadian.tanggalAsli, kejadian.jam))}.
-          Hanya pertemuan ini yang berubah; rangkaian dan pertemuan lain tetap.
+          {formatHariTanggal(tanggalDariKunci(kejadian.tanggalAsli, kejadian.jam))}.{" "}
+          {kejadian.versi.pola.tipe === "sekali"
+            ? "Rapat lain tidak berubah. Judul, jenis, dan pengingat tidak bisa diubah di sini; untuk mengoreksinya, batalkan rapat ini lalu tambahkan lagi."
+            : "Hanya pertemuan ini yang berubah; rangkaian dan pertemuan lain tetap."}
         </DialogDescription>
       </DialogHeader>
 
@@ -126,6 +130,17 @@ export default function IsiFormKejadian({
           Pertemuan ini langsung tercatat sudah selesai dan tidak bisa
           dibatalkan lagi. Pilih waktu yang belum lewat bila rapatnya masih
           akan berlangsung.
+        </Notice>
+      ) : null}
+
+      {hasil &&
+      pengingatLewatSebelumMulai(
+        { mulai: tanggalDariKunci(hasil.tanggal, hasil.jam), pengingatMenit: kejadian.pengingatMenit },
+        sekarang,
+      ) ? (
+        <Notice tone="warning" title="Waktu pengingat sudah lewat">
+          Pengingat {labelPengingat(kejadian.pengingatMenit).toLowerCase()} untuk waktu baru
+          sudah lewat, jadi tidak akan berbunyi.
         </Notice>
       ) : null}
 

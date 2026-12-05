@@ -6,42 +6,70 @@ import { pekanTerakhir } from "../fixtures/commitments.ts"
 import { people } from "../fixtures/people.ts"
 import { komitmenProyek, projects } from "../fixtures/projects.ts"
 import { pekanRetro } from "../fixtures/retro.ts"
-import type { Kontribusi, WeeklyReview } from "../fixtures/retro.ts"
+import type { BlockerPekan, Kontribusi, PerubahanScope, WeeklyReview } from "../fixtures/retro.ts"
 import { sumberSinkron } from "../fixtures/sync.ts"
 import {
   acuanWaktu,
+  adaDariStandup,
+  angkaDariTeks,
+  batasMulaiBlocker,
+  bukaKembaliTindakLanjut,
   buktiMeta,
+  catatPerubahan,
+  draftWaktuDariRiwayat,
   formatDurasi,
   formSama,
   gabungKontribusi,
   hariAcuan,
+  hanyaStatusSaatIni,
   hasilSelesaiUnik,
   kelengkapanStandup,
   kelompokPerubahan,
+  komitmenBisaDiubah,
   konfirmasiAlasan,
+  konfirmasiWaktuBlocker,
   kontribusiHasilDariBaseline,
   kontribusiPerPic,
+  maksTeks,
   pemenuhanKomitmen,
   pemenuhanPerProyek,
   rekamBaseline,
   selesaiDalamPekan,
+  simpanHasilTindakLanjut,
+  simpanKpi,
   statusKomitmen,
   statusKpi,
   statusPekan,
   statusTindakLanjut,
+  tambahKontribusi,
+  tambahTindakLanjut,
+  teksDariAngka,
   teksProgresKosong,
   TEKS_TANPA_BASELINE,
   TEKS_TANPA_KOMITMEN_PROYEK,
   tandaiSelesai,
   tenggatEfektif,
   totalKontribusiTim,
+  tutupTindakLanjut,
   uraiTiket,
   usulanBaseline,
   validasiBaris,
+  validasiHasilTindakLanjut,
+  validasiKontribusi,
+  validasiKpi,
+  validasiPerubahan,
+  validasiTindakLanjut,
+  validasiWaktuBlocker,
+  waktuInputWib,
   waktuPembaruanBaseline,
   waktuPembaruanTindakLanjut,
   waktuTungguBlocker,
   type BarisBaseline,
+  type DraftKontribusi,
+  type DraftKpi,
+  type DraftPerubahan,
+  type DraftTindakLanjut,
+  type DraftWaktuBlocker,
 } from "./retro.ts"
 
 const pekan = (id: string): WeeklyReview => {
@@ -673,4 +701,707 @@ test("minggu berjalan punya tindak lanjut yang masih terbuka dan yang sudah ada 
   assert.ok(status.includes("selesai"))
   assert.ok(pekanIni.tindakLanjut.some((item) => item.hasil === null))
   assert.ok(pekanIni.tindakLanjut.some((item) => item.pemilikId === "ari"))
+})
+
+const sekarangIso = SEKARANG.toISOString()
+const acuanIni = hariAcuan(pekanIni, HARI_INI)
+const komitmenIni = (nomor: number) => `kmt-2026-11-30-${String(nomor).padStart(2, "0")}`
+
+const draftTl = (ubah: Partial<DraftTindakLanjut> = {}): DraftTindakLanjut => ({
+  judul: "Catat asumsi data di setiap tiket baru",
+  pemilikId: "taufik",
+  tenggat: "2026-12-04",
+  percobaan: "Satu paragraf asumsi di tiap tiket pipeline.",
+  ...ubah,
+})
+
+test("validasi kesepakatan retro: judul, pemilik, tenggat, dan percobaan dicek satu per satu", () => {
+  assert.deepEqual(validasiTindakLanjut(draftTl(), pekanIni, acuanIni), {})
+  assert.deepEqual(Object.keys(validasiTindakLanjut(draftTl({ judul: "   " }), pekanIni, acuanIni)), ["judul"])
+  assert.match(
+    validasiTindakLanjut(draftTl({ judul: "x".repeat(maksTeks.judul + 1) }), pekanIni, acuanIni).judul!,
+    /maksimal 120/,
+  )
+  assert.deepEqual(validasiTindakLanjut(draftTl({ judul: "x".repeat(maksTeks.judul) }), pekanIni, acuanIni), {})
+  assert.deepEqual(Object.keys(validasiTindakLanjut(draftTl({ pemilikId: "" }), pekanIni, acuanIni)), ["pemilikId"])
+  assert.deepEqual(Object.keys(validasiTindakLanjut(draftTl({ pemilikId: "orang-lain" }), pekanIni, acuanIni)), ["pemilikId"])
+  assert.deepEqual(validasiTindakLanjut(draftTl({ pemilikId: "ari" }), pekanIni, acuanIni), {})
+  assert.deepEqual(Object.keys(validasiTindakLanjut(draftTl({ percobaan: "" }), pekanIni, acuanIni)), ["percobaan"])
+  assert.deepEqual(
+    Object.keys(validasiTindakLanjut(draftTl({ percobaan: "y".repeat(maksTeks.percobaan + 1) }), pekanIni, acuanIni)),
+    ["percobaan"],
+  )
+})
+
+test("tenggat kesepakatan retro: tanggal yang ada, tidak sebelum hari acuan, dan tidak lebih dari empat minggu setelah pekan", () => {
+  const galat = (tenggat: string) => validasiTindakLanjut(draftTl({ tenggat }), pekanIni, acuanIni).tenggat
+  assert.equal(galat(""), "Isi tenggat.")
+  assert.equal(galat("2026-02-30"), "Isi tenggat.")
+  assert.equal(galat("besok"), "Isi tenggat.")
+  assert.match(galat("2026-12-01")!, /antara 2 Des 2026 dan 1 Jan 2027/)
+  assert.equal(galat("2026-12-02"), undefined)
+  assert.equal(galat("2027-01-01"), undefined)
+  assert.match(galat("2027-01-02")!, /antara 2 Des 2026/)
+})
+
+test("kesepakatan retro baru: catatan manual, disepakati pada hari acuan, dan belum ada hasil", () => {
+  const daftar = tambahTindakLanjut(pekanIni.tindakLanjut, draftTl({ judul: "  Catat asumsi  ", percobaan: " Satu paragraf. " }), pekanIni, acuanIni, SEKARANG)!
+  assert.equal(daftar.length, pekanIni.tindakLanjut.length + 1)
+  assert.deepEqual(daftar.slice(0, -1), pekanIni.tindakLanjut)
+  assert.deepEqual(daftar.at(-1), {
+    id: "tlr-1130-06",
+    judul: "Catat asumsi",
+    pemilikId: "taufik",
+    tenggat: "2026-12-04",
+    percobaan: "Satu paragraf.",
+    hasil: null,
+    masihTerbuka: true,
+    bukti: "manual",
+    disepakatiPada: "2026-12-02",
+    diperbaruiPada: sekarangIso,
+  })
+  assert.equal(pekanIni.tindakLanjut.length, 5)
+  assert.equal(statusTindakLanjut(daftar.at(-1)!, acuanIni), "terbuka")
+  assert.equal(waktuPembaruanTindakLanjut(daftar), sekarangIso)
+
+  const lagi = tambahTindakLanjut(daftar, draftTl({ pemilikId: "ari" }), pekanIni, acuanIni, SEKARANG)!
+  assert.equal(new Set(lagi.map((item) => item.id)).size, lagi.length)
+  assert.equal(lagi.at(-1)!.id, "tlr-1130-07")
+})
+
+test("kesepakatan retro minggu lalu memakai Jumat sebagai hari acuan, minggu tanpa daftar mulai dari nomor satu", () => {
+  const acuanLalu = hariAcuan(pekanLalu, HARI_INI)
+  assert.equal(acuanLalu, "2026-11-27")
+  const daftar = tambahTindakLanjut(pekanLalu.tindakLanjut, draftTl({ tenggat: "2026-12-01" }), pekanLalu, acuanLalu, SEKARANG)!
+  assert.equal(daftar.at(-1)!.disepakatiPada, "2026-11-27")
+  assert.equal(statusTindakLanjut(daftar.at(-1)!, acuanLalu), "terbuka")
+
+  const acuanDepan = hariAcuan(pekanDepan, HARI_INI)
+  const kosong = tambahTindakLanjut([], draftTl({ tenggat: "2026-12-09" }), pekanDepan, acuanDepan, SEKARANG)!
+  assert.deepEqual(kosong.map((item) => item.id), ["tlr-1207-01"])
+})
+
+test("kesepakatan retro yang tidak valid tidak pernah menjadi data", () => {
+  assert.equal(tambahTindakLanjut(pekanIni.tindakLanjut, draftTl({ judul: "" }), pekanIni, acuanIni, SEKARANG), null)
+  assert.equal(tambahTindakLanjut(pekanIni.tindakLanjut, draftTl({ tenggat: "2026-12-01" }), pekanIni, acuanIni, SEKARANG), null)
+  assert.equal(tambahTindakLanjut(pekanIni.tindakLanjut, draftTl({ pemilikId: "x" }), pekanIni, acuanIni, SEKARANG), null)
+})
+
+test("hasil percobaan ditulis atau diubah sebagai catatan manual, tanpa mengubah item lain", () => {
+  const sasaran = pekanIni.tindakLanjut.find((item) => item.hasil === null && item.id === "tlr-1130-03")!
+  const daftar = simpanHasilTindakLanjut(pekanIni.tindakLanjut, sasaran.id, "  Vendor menjawab Selasa.  ", SEKARANG)!
+  const baru = daftar.find((item) => item.id === sasaran.id)!
+  assert.equal(baru.hasil, "Vendor menjawab Selasa.")
+  assert.equal(baru.bukti, "manual")
+  assert.equal(baru.diperbaruiPada, sekarangIso)
+  assert.equal(baru.masihTerbuka, sasaran.masihTerbuka)
+  assert.deepEqual(daftar.filter((item) => item.id !== sasaran.id), pekanIni.tindakLanjut.filter((item) => item.id !== sasaran.id))
+
+  const diubah = simpanHasilTindakLanjut(daftar, sasaran.id, "Vendor menjawab Rabu.", SEKARANG)!
+  assert.equal(diubah.find((item) => item.id === sasaran.id)!.hasil, "Vendor menjawab Rabu.")
+})
+
+test("hasil percobaan yang disimpan tanpa perubahan tidak mengganti label bukti atau waktu pembaruan", () => {
+  const sumber = pekanIni.tindakLanjut.find((item) => item.hasil !== null && item.bukti === "sumber")!
+  const sama = simpanHasilTindakLanjut(pekanIni.tindakLanjut, sumber.id, `  ${sumber.hasil}  `, SEKARANG)!
+  assert.deepEqual(sama, pekanIni.tindakLanjut)
+  const ubah = simpanHasilTindakLanjut(pekanIni.tindakLanjut, sumber.id, `${sumber.hasil} Lengkap.`, SEKARANG)!
+  assert.equal(ubah.find((item) => item.id === sumber.id)!.bukti, "manual")
+})
+
+test("hasil percobaan wajib diisi, dibatasi panjangnya, dan harus menunjuk item yang ada", () => {
+  const id = pekanIni.tindakLanjut[0]!.id
+  assert.equal(validasiHasilTindakLanjut("  "), "Tulis hasil percobaan.")
+  assert.match(validasiHasilTindakLanjut("x".repeat(maksTeks.hasil + 1))!, /maksimal 500/)
+  assert.equal(validasiHasilTindakLanjut("x".repeat(maksTeks.hasil)), undefined)
+  assert.equal(simpanHasilTindakLanjut(pekanIni.tindakLanjut, id, "", SEKARANG), null)
+  assert.equal(simpanHasilTindakLanjut(pekanIni.tindakLanjut, "tidak-ada", "Hasil", SEKARANG), null)
+})
+
+test("menutup dan membuka kembali tindak lanjut mengubah status lewat statusTindakLanjut", () => {
+  const daftar = pekanIni.tindakLanjut.map((item) => (item.id === "tlr-1130-03" ? { ...item, tenggat: "2026-12-01" } : item))
+  const sasaran = daftar.find((item) => item.id === "tlr-1130-03")!
+  assert.equal(statusTindakLanjut(sasaran, acuanIni), "lewat-tenggat")
+
+  const ditutup = tutupTindakLanjut(daftar, sasaran.id, SEKARANG)
+  const item = ditutup.find((nilai) => nilai.id === sasaran.id)!
+  assert.equal(item.masihTerbuka, false)
+  assert.equal(item.bukti, "manual")
+  assert.equal(item.diperbaruiPada, sekarangIso)
+  assert.equal(statusTindakLanjut(item, acuanIni), "selesai")
+
+  const dibuka = bukaKembaliTindakLanjut(ditutup, sasaran.id, SEKARANG).find((nilai) => nilai.id === sasaran.id)!
+  assert.equal(dibuka.masihTerbuka, true)
+  assert.equal(statusTindakLanjut(dibuka, acuanIni), "lewat-tenggat")
+  assert.deepEqual(ditutup.filter((nilai) => nilai.id !== sasaran.id), daftar.filter((nilai) => nilai.id !== sasaran.id))
+})
+
+test("menutup atau membuka kembali dua kali tidak mengubah apa pun pada langkah kedua", () => {
+  const sekali = tutupTindakLanjut(pekanIni.tindakLanjut, "tlr-1130-01", SEKARANG)
+  assert.deepEqual(tutupTindakLanjut(sekali, "tlr-1130-01", new Date("2026-12-02T03:00:00Z")), sekali)
+  const sudahTutup = pekanIni.tindakLanjut.find((item) => !item.masihTerbuka)!
+  assert.deepEqual(tutupTindakLanjut(pekanIni.tindakLanjut, sudahTutup.id, SEKARANG), pekanIni.tindakLanjut)
+  assert.deepEqual(bukaKembaliTindakLanjut(pekanIni.tindakLanjut, "tlr-1130-01", SEKARANG), pekanIni.tindakLanjut)
+})
+
+const baselineIni = pekanIni.baseline!
+const denganPerubahan = (perubahan: PerubahanScope[]): WeeklyReview => ({ ...pekanIni, perubahan })
+const draftScope = (ubah: Partial<DraftPerubahan> = {}): DraftPerubahan => ({
+  jenis: "tambahan",
+  judul: "Dokumentasi API untuk mitra baru",
+  picId: "laksmi",
+  tiket: "ATL-140",
+  komitmenId: "",
+  tenggat: "2026-12-11",
+  alasan: "Mitra meminta dokumentasi lebih awal.",
+  ...ubah,
+})
+const galatScope = (ubah: Partial<DraftPerubahan>, perubahan: readonly PerubahanScope[] = pekanIni.perubahan) =>
+  validasiPerubahan(draftScope(ubah), baselineIni, perubahan, pekanIni)
+
+test("validasi tambahan: judul, PIC, tiket, tenggat, dan alasan", () => {
+  assert.deepEqual(galatScope({}), {})
+  assert.deepEqual(Object.keys(galatScope({ judul: " " })), ["judul"])
+  assert.deepEqual(Object.keys(galatScope({ picId: "ari" })), ["picId"])
+  assert.deepEqual(Object.keys(galatScope({ picId: "" })), ["picId"])
+  assert.deepEqual(galatScope({ tiket: "" }), {})
+  assert.match(galatScope({ tiket: "ATL140" }).tiket!, /ATL140/)
+  assert.match(galatScope({ tiket: "ATL-121" }).tiket!, /ATL-121 sudah ada di baseline/)
+  assert.match(galatScope({ tiket: "ATL-1, ".repeat(30) }).tiket!, /maksimal 100/)
+  const tambahanAda = pekanIni.perubahan.find((item) => item.jenis === "tambahan" && item.tiket.length > 0)!
+  assert.match(galatScope({ tiket: tambahanAda.tiket[0]!.toLowerCase() }).tiket!, new RegExp(`${tambahanAda.tiket[0]} sudah tercatat sebagai tambahan`))
+  assert.equal(galatScope({ tenggat: "" }).tenggat, "Isi tenggat.")
+  assert.equal(galatScope({ tenggat: "2026-11-29" }).tenggat?.startsWith("Tenggat harus antara 30 Nov 2026"), true)
+  assert.equal(galatScope({ tenggat: "2026-11-30" }).tenggat, undefined)
+  assert.equal(galatScope({ tenggat: "2027-01-02" }).tenggat?.startsWith("Tenggat harus antara"), true)
+  assert.deepEqual(Object.keys(galatScope({ alasan: "  " })), ["alasan"])
+  assert.deepEqual(Object.keys(galatScope({ alasan: "x".repeat(maksTeks.alasan + 1) })), ["alasan"])
+})
+
+test("tiket yang baru dicatat sebagai tambahan tidak bisa dicatat sebagai tambahan lagi", () => {
+  const sekali = catatPerubahan(pekanIni.perubahan, draftScope({ tiket: "snj-999, ATL-141" }), baselineIni, pekanIni, SEKARANG)!
+  assert.equal(galatScope({ tiket: "SNJ-999" }).tiket, undefined)
+  assert.match(galatScope({ tiket: "SNJ-999" }, sekali).tiket!, /SNJ-999 sudah tercatat sebagai tambahan/)
+  assert.match(galatScope({ tiket: "ATL-142, ATL-141" }, sekali).tiket!, /^ATL-141 sudah tercatat sebagai tambahan/)
+  assert.equal(galatScope({ tiket: "ATL-142" }, sekali).tiket, undefined)
+  assert.equal(galatScope({ tiket: "" }, sekali).tiket, undefined)
+  assert.equal(catatPerubahan(sekali, draftScope({ tiket: "SNJ-999" }), baselineIni, pekanIni, SEKARANG), null)
+  const tanpaTiket = catatPerubahan(sekali, draftScope({ judul: "Tanpa tiket", tiket: "" }), baselineIni, pekanIni, SEKARANG)!
+  assert.equal(catatPerubahan(tanpaTiket, draftScope({ judul: "Tanpa tiket lagi", tiket: "" }), baselineIni, pekanIni, SEKARANG)!.length, tanpaTiket.length + 1)
+})
+
+test("hanya bidang yang dipakai jenisnya yang divalidasi", () => {
+  const sisa = { judul: "", picId: "", tiket: "XX", tenggat: "" }
+  assert.deepEqual(galatScope({ ...sisa, jenis: "pembatalan", komitmenId: komitmenIni(1) }), {})
+  assert.deepEqual(Object.keys(galatScope({ ...sisa, jenis: "jadwal-ulang", komitmenId: komitmenIni(1) })), ["tenggat"])
+  assert.deepEqual(Object.keys(galatScope({ jenis: "pembatalan", komitmenId: "" })), ["komitmenId"])
+  assert.deepEqual(Object.keys(galatScope({ jenis: "jadwal-ulang", komitmenId: "kmt-tidak-ada" })), ["komitmenId"])
+})
+
+test("komitmen tidak bisa dibatalkan dua kali, yang dibatalkan tidak bisa dijadwal ulang, dan yang selesai tidak bisa dibatalkan", () => {
+  const dibatalkan = komitmenIni(21)
+  const selesai = komitmenIni(2)
+  assert.equal(galatScope({ jenis: "pembatalan", komitmenId: dibatalkan }).komitmenId, "Komitmen ini sudah dibatalkan.")
+  assert.equal(
+    galatScope({ jenis: "jadwal-ulang", komitmenId: dibatalkan, tenggat: "2026-12-09" }).komitmenId,
+    "Komitmen yang dibatalkan tidak bisa dijadwal ulang.",
+  )
+  assert.equal(
+    galatScope({ jenis: "pembatalan", komitmenId: selesai }).komitmenId,
+    "Komitmen yang sudah dikonfirmasi selesai tidak bisa dibatalkan.",
+  )
+  assert.match(galatScope({ jenis: "jadwal-ulang", komitmenId: selesai, tenggat: "2026-12-09" }).komitmenId!, /tidak perlu dijadwal ulang/)
+  for (const [jenis, komitmenId] of [["pembatalan", dibatalkan], ["pembatalan", selesai], ["jadwal-ulang", dibatalkan]] as const) {
+    assert.equal(catatPerubahan(pekanIni.perubahan, draftScope({ jenis, komitmenId, tenggat: "2026-12-09" }), baselineIni, pekanIni, SEKARANG), null)
+  }
+})
+
+test("komitmen yang baru dibatalkan langsung tidak bisa dibatalkan lagi atau dijadwal ulang", () => {
+  const sekali = catatPerubahan(pekanIni.perubahan, draftScope({ jenis: "pembatalan", komitmenId: komitmenIni(1) }), baselineIni, pekanIni, SEKARANG)!
+  assert.equal(validasiPerubahan(draftScope({ jenis: "pembatalan", komitmenId: komitmenIni(1) }), baselineIni, sekali, pekanIni).komitmenId, "Komitmen ini sudah dibatalkan.")
+  assert.equal(catatPerubahan(sekali, draftScope({ jenis: "jadwal-ulang", komitmenId: komitmenIni(1), tenggat: "2026-12-09" }), baselineIni, pekanIni, SEKARANG), null)
+  assert.ok(!komitmenBisaDiubah(baselineIni, sekali).some((item) => item.id === komitmenIni(1)))
+})
+
+test("komitmen yang dikonfirmasi selesai keluar dari pilihan pembatalan dan jadwal ulang", () => {
+  const sebelum = komitmenBisaDiubah(baselineIni, pekanIni.perubahan)
+  assert.ok(sebelum.every((item) => item.selesaiPada === null))
+  assert.ok(!sebelum.some((item) => item.id === komitmenIni(21)))
+  assert.ok(sebelum.some((item) => item.id === komitmenIni(1)))
+  const sesudahSelesai = komitmenBisaDiubah(tandaiSelesai(baselineIni, komitmenIni(1), sekarangIso), pekanIni.perubahan)
+  assert.equal(sesudahSelesai.length, sebelum.length - 1)
+})
+
+test("tanpa baseline tidak ada perubahan scope yang bisa dicatat", () => {
+  assert.equal(catatPerubahan([], draftScope({ tiket: "" }), null, pekanDepan, SEKARANG), null)
+  assert.equal(catatPerubahan(pekanDepan.perubahan, draftScope({ tiket: "", tenggat: "2026-12-09" }), pekanDepan.baseline, pekanDepan, SEKARANG), null)
+})
+
+test("tambahan baru tidak mengubah penyebut maupun pembilang pemenuhan komitmen", () => {
+  const sebelum = pemenuhanKomitmen(pekanIni)
+  const perubahan = catatPerubahan(pekanIni.perubahan, draftScope(), baselineIni, pekanIni, SEKARANG)!
+  const tambahan = perubahan.at(-1)!
+  assert.deepEqual(tambahan, {
+    id: "scp-1130-07",
+    jenis: "tambahan",
+    picId: "laksmi",
+    judul: "Dokumentasi API untuk mitra baru",
+    tiket: ["ATL-140"],
+    komitmenId: null,
+    tenggatLama: null,
+    tenggat: "2026-12-11",
+    alasan: "Mitra meminta dokumentasi lebih awal.",
+    dikonfirmasiPada: sekarangIso,
+    bukti: "manual",
+  })
+  assert.deepEqual(pemenuhanKomitmen(denganPerubahan(perubahan)), sebelum)
+  assert.deepEqual(pemenuhanPerProyek(denganPerubahan(perubahan), projects), pemenuhanPerProyek(pekanIni, projects))
+  assert.ok(sebelum.ada && sebelum.penyebut === 24)
+  assert.equal(kelompokPerubahan(perubahan).tambahan.length, kelompokPerubahan(pekanIni.perubahan).tambahan.length + 1)
+  assert.equal(pekanIni.perubahan.length, 6)
+})
+
+test("pembatalan baru berefek seperti baris pembatalan fixture: dibatalkan, tetap di penyebut, tenggat semula tersimpan", () => {
+  const perubahan = catatPerubahan(pekanIni.perubahan, draftScope({ jenis: "pembatalan", komitmenId: komitmenIni(1), alasan: "Mitra menunda kontrak." }), baselineIni, pekanIni, SEKARANG)!
+  assert.deepEqual(perubahan.at(-1), {
+    id: "scp-1130-07",
+    jenis: "pembatalan",
+    picId: "sekar",
+    judul: "Kontrak API pembayaran mitra siap ditandatangani",
+    tiket: ["ATL-118"],
+    komitmenId: komitmenIni(1),
+    tenggatLama: "2026-12-04",
+    tenggat: null,
+    alasan: "Mitra menunda kontrak.",
+    dikonfirmasiPada: sekarangIso,
+    bukti: "manual",
+  })
+  const komitmen = baselineIni.komitmen.find((item) => item.id === komitmenIni(1))!
+  assert.equal(statusKomitmen(komitmen, pekanIni.perubahan, HARI_INI), "belum-selesai")
+  assert.equal(statusKomitmen(komitmen, perubahan, HARI_INI), "dibatalkan")
+  assert.deepEqual(pemenuhanKomitmen(denganPerubahan(perubahan)), pemenuhanKomitmen(pekanIni))
+  const fixture = pekanIni.perubahan.find((item) => item.jenis === "pembatalan")!
+  assert.deepEqual(Object.keys(perubahan.at(-1)!).sort(), Object.keys(fixture).sort())
+})
+
+test("jadwal ulang baru memindahkan tenggat efektif, menyimpan tenggat lama, dan tetap di penyebut", () => {
+  const perubahan = catatPerubahan(pekanIni.perubahan, draftScope({ jenis: "jadwal-ulang", komitmenId: komitmenIni(1), tenggat: "2026-12-09", alasan: "Menunggu mitra." }), baselineIni, pekanIni, SEKARANG)!
+  const baru = perubahan.at(-1)!
+  assert.equal(baru.jenis, "jadwal-ulang")
+  assert.equal(baru.tenggatLama, "2026-12-04")
+  assert.equal(baru.tenggat, "2026-12-09")
+  assert.equal(baru.dikonfirmasiPada, sekarangIso)
+  assert.equal(baru.bukti, "manual")
+  const komitmen = baselineIni.komitmen.find((item) => item.id === komitmenIni(1))!
+  assert.equal(tenggatEfektif(komitmen, perubahan), "2026-12-09")
+  assert.equal(komitmen.tenggat, "2026-12-04")
+  assert.equal(statusKomitmen(komitmen, perubahan, HARI_INI), "dijadwal-ulang")
+  assert.deepEqual(pemenuhanKomitmen(denganPerubahan(perubahan)), pemenuhanKomitmen(pekanIni))
+})
+
+test("komitmen yang sudah tertunda kembali ke jadwal ulang saat tenggat barunya belum lewat", () => {
+  const tertunda = baselineIni.komitmen.find((item) => item.id === komitmenIni(12))!
+  assert.equal(statusKomitmen(tertunda, pekanIni.perubahan, HARI_INI), "tertunda")
+  const perubahan = catatPerubahan(pekanIni.perubahan, draftScope({ jenis: "jadwal-ulang", komitmenId: tertunda.id, tenggat: "2026-12-08" }), baselineIni, pekanIni, SEKARANG)!
+  assert.equal(statusKomitmen(tertunda, perubahan, HARI_INI), "dijadwal-ulang")
+})
+
+test("jadwal ulang kedua memakai tenggat efektif sebagai tenggat lama dan menang atas yang pertama", () => {
+  const k4 = baselineIni.komitmen.find((item) => item.id === komitmenIni(4))!
+  assert.equal(tenggatEfektif(k4, pekanIni.perubahan), "2026-12-08")
+  assert.equal(galatScope({ jenis: "jadwal-ulang", komitmenId: k4.id, tenggat: "2026-12-08" }).tenggat, "Tenggat baru sama dengan tenggat sekarang.")
+  const perubahan = catatPerubahan(pekanIni.perubahan, draftScope({ jenis: "jadwal-ulang", komitmenId: k4.id, tenggat: "2026-12-10" }), baselineIni, pekanIni, SEKARANG)!
+  assert.equal(perubahan.at(-1)!.tenggatLama, "2026-12-08")
+  assert.equal(tenggatEfektif(k4, perubahan), "2026-12-10")
+  assert.equal(statusKomitmen(k4, perubahan, HARI_INI), "dijadwal-ulang")
+})
+
+test("nomor perubahan baru tidak menabrak yang ada dan mulai dari satu di minggu kosong", () => {
+  const dua = catatPerubahan(catatPerubahan(pekanIni.perubahan, draftScope(), baselineIni, pekanIni, SEKARANG)!, draftScope({ judul: "Lain", tiket: "" }), baselineIni, pekanIni, SEKARANG)!
+  assert.equal(new Set(dua.map((item) => item.id)).size, dua.length)
+  assert.equal(dua.at(-1)!.id, "scp-1130-08")
+  const baselineDepan = rekamBaseline([baris({ tenggat: "2026-12-08" })], pekanDepan, SEKARANG, projects)!
+  const depan = catatPerubahan([], draftScope({ tiket: "ATL-140" }), baselineDepan, pekanDepan, SEKARANG)!
+  assert.equal(depan[0]!.id, "scp-1207-01")
+})
+
+const blockerIni = (id: string) => pekanIni.blocker.find((item) => item.id === id)!
+const snj312 = blockerIni("blk-1130-03")
+const draftWaktu = (ubah: Partial<DraftWaktuBlocker> = {}): DraftWaktuBlocker => ({
+  mulai: "2026-12-01T09:00",
+  selesai: "",
+  ...ubah,
+})
+
+test("waktu masukan blocker dibaca sebagai WIB dan sekarang ditulis balik sebagai WIB", () => {
+  assert.equal(waktuInputWib(SEKARANG), "2026-12-02T09:32")
+  assert.equal(waktuInputWib(new Date("2026-12-01T17:00:00Z")), "2026-12-02T00:00")
+  const daftar = konfirmasiWaktuBlocker(pekanIni.blocker, snj312.id, draftWaktu(), SEKARANG)!
+  assert.equal(daftar.find((item) => item.id === snj312.id)!.riwayat!.transisi[0]!.pada, "2026-12-01T02:00:00.000Z")
+})
+
+test("validasi waktu blocker: mulai wajib, format valid, tidak setelah sekarang, tidak terlalu lama", () => {
+  const sudahBerjalan = { ...snj312, statusSaatIni: "berjalan" } as const
+  const galat = (ubah: Partial<DraftWaktuBlocker>) => validasiWaktuBlocker(draftWaktu({ selesai: "2026-12-02T09:00", ...ubah }), sudahBerjalan, SEKARANG)
+  assert.deepEqual(galat({}), {})
+  assert.equal(galat({ mulai: "" }).mulai, "Isi kapan blocker mulai.")
+  assert.equal(galat({ mulai: "2026-12-01" }).mulai, "Waktu mulai tidak valid.")
+  assert.equal(galat({ mulai: "2026-12-01T25:00" }).mulai, "Waktu mulai tidak valid.")
+  assert.equal(galat({ mulai: "2026-02-30T10:00" }).mulai, "Waktu mulai tidak valid.")
+  assert.equal(galat({ mulai: "2026-12-02T09:00" }).mulai, undefined)
+  assert.match(galat({ mulai: "2026-12-02T09:33" }).mulai!, /tidak boleh setelah sekarang \(2 Des 2026 09\.32 WIB\)/)
+  assert.equal(galat({ mulai: "2026-09-03T09:32" }).mulai, undefined)
+  assert.match(galat({ mulai: "2026-09-03T09:31" }).mulai!, /paling awal 3 Sep 2026 09\.32 WIB/)
+  assert.match(galat({ mulai: "0001-01-01T00:00" }).mulai!, /paling awal/)
+})
+
+test("validasi waktu blocker: selesai tidak sebelum mulai dan tidak setelah sekarang", () => {
+  const galat = (ubah: Partial<DraftWaktuBlocker>) => validasiWaktuBlocker(draftWaktu(ubah), snj312, SEKARANG)
+  assert.deepEqual(galat({ selesai: "2026-12-01T17:00" }), {})
+  assert.deepEqual(galat({ selesai: "2026-12-01T09:00" }), {})
+  assert.equal(galat({ selesai: "2026-12-01T08:59" }).selesai, "Waktu selesai tidak boleh sebelum waktu mulai.")
+  assert.match(galat({ selesai: "2026-12-02T09:33" }).selesai!, /tidak boleh setelah sekarang/)
+  assert.equal(galat({ selesai: "kemarin" }).selesai, "Waktu selesai tidak valid.")
+  assert.deepEqual(Object.keys(galat({ mulai: "2026-12-03T09:00", selesai: "2026-12-02T09:00" })), ["mulai", "selesai"])
+  assert.deepEqual(Object.keys(galat({ mulai: "2026-12-03T09:00", selesai: "2026-12-03T10:00" })), ["mulai", "selesai"])
+  assert.deepEqual(Object.keys(galat({ mulai: "", selesai: "2026-12-01T10:00" })), ["mulai"])
+})
+
+test("selesai wajib diisi bila status kini bukan Blocked, supaya waktu tunggu tidak berjalan terus", () => {
+  const berjalan = { statusSaatIni: "berjalan", terobservasiPada: snj312.terobservasiPada } as const
+  const galat = validasiWaktuBlocker(draftWaktu(), berjalan, SEKARANG)
+  assert.match(galat.selesai!, /Status kini bukan Blocked/)
+  assert.deepEqual(validasiWaktuBlocker(draftWaktu({ selesai: "2026-12-01T12:00" }), berjalan, SEKARANG), {})
+})
+
+test("blocker yang kini Blocked sudah terobservasi Blocked, jadi waktu mulai tidak boleh sesudah observasi pertama", () => {
+  assert.equal(snj312.terobservasiPada, "2026-12-01T02:15:00Z")
+  assert.deepEqual(batasMulaiBlocker(snj312, SEKARANG), new Date("2026-12-01T02:15:00Z"))
+  const galat = (mulai: string) => validasiWaktuBlocker(draftWaktu({ mulai }), snj312, SEKARANG).mulai
+  assert.equal(galat("2026-12-01T09:15"), undefined)
+  assert.match(galat("2026-12-01T09:16")!, /tidak boleh setelah 1 Des 2026 09\.15 WIB, saat blocker pertama terobservasi/)
+  assert.match(galat("2026-12-02T09:00")!, /tidak boleh setelah 1 Des 2026 09\.15 WIB/)
+  assert.match(galat("2026-12-02T09:33")!, /tidak boleh setelah sekarang/)
+  assert.equal(konfirmasiWaktuBlocker(pekanIni.blocker, snj312.id, draftWaktu({ mulai: "2026-12-02T09:00" }), SEKARANG), null)
+  const berjalan = { statusSaatIni: "berjalan", terobservasiPada: snj312.terobservasiPada } as const
+  assert.deepEqual(batasMulaiBlocker(berjalan, SEKARANG), SEKARANG)
+  assert.equal(validasiWaktuBlocker(draftWaktu({ mulai: "2026-12-02T09:00", selesai: "2026-12-02T09:10" }), berjalan, SEKARANG).mulai, undefined)
+})
+
+test("waktu blocker yang dikonfirmasi menjadi riwayat dikonfirmasi dan dihitung oleh waktuTungguBlocker", () => {
+  const berlangsung = konfirmasiWaktuBlocker(pekanIni.blocker, snj312.id, draftWaktu(), SEKARANG)!
+  const baru = berlangsung.find((item) => item.id === snj312.id)!
+  assert.equal(baru.bukti, "manual")
+  assert.equal(baru.statusSaatIni, "blocked")
+  assert.deepEqual(baru.riwayat, { sumber: "dikonfirmasi", transisi: [{ status: "blocked", pada: "2026-12-01T02:00:00.000Z" }] })
+  assert.deepEqual(waktuTungguBlocker(baru, SEKARANG), {
+    jenis: "riwayat",
+    menit: 24 * 60 + 32,
+    mulai: "2026-12-01T02:00:00.000Z",
+    selesai: null,
+    berlangsung: true,
+    sumber: "dikonfirmasi",
+  })
+  assert.equal(pekanIni.blocker.find((item) => item.id === snj312.id)!.riwayat, null)
+  assert.deepEqual(berlangsung.filter((item) => item.id !== snj312.id), pekanIni.blocker.filter((item) => item.id !== snj312.id))
+
+  const selesai = konfirmasiWaktuBlocker(pekanIni.blocker, snj312.id, draftWaktu({ selesai: "2026-12-01T17:00" }), SEKARANG)!.find((item) => item.id === snj312.id)!
+  assert.deepEqual(waktuTungguBlocker(selesai, SEKARANG), {
+    jenis: "riwayat",
+    menit: 8 * 60,
+    mulai: "2026-12-01T02:00:00.000Z",
+    selesai: "2026-12-01T10:00:00.000Z",
+    berlangsung: false,
+    sumber: "dikonfirmasi",
+  })
+})
+
+test("waktu blocker hanya bisa dikonfirmasi untuk blocker tanpa riwayat Blocked, atau diubah bila dikonfirmasi tangan, dan yang ada", () => {
+  assert.equal(konfirmasiWaktuBlocker(pekanIni.blocker, "blk-1130-01", draftWaktu(), SEKARANG), null)
+  assert.equal(konfirmasiWaktuBlocker(pekanIni.blocker, "blk-1130-04", draftWaktu(), SEKARANG), null)
+  assert.notEqual(konfirmasiWaktuBlocker(pekanIni.blocker, "blk-1130-02", draftWaktu({ mulai: "2026-11-27T15:00" }), SEKARANG), null)
+  assert.equal(konfirmasiWaktuBlocker(pekanLalu.blocker, "blk-1123-02", draftWaktu({ mulai: "2026-11-25T10:00", selesai: "2026-11-26T11:00" }), SEKARANG), null)
+  assert.equal(konfirmasiWaktuBlocker(pekanIni.blocker, "tidak-ada", draftWaktu(), SEKARANG), null)
+  assert.equal(konfirmasiWaktuBlocker(pekanIni.blocker, snj312.id, draftWaktu({ mulai: "2026-12-03T09:00" }), SEKARANG), null)
+  assert.equal(konfirmasiWaktuBlocker(pekanIni.blocker, snj312.id, draftWaktu({ selesai: "2026-12-01T08:00" }), SEKARANG), null)
+})
+
+test("waktu blocker yang dikonfirmasi tangan bisa dikoreksi dan menggantikan waktu lama, tanpa mengubah blocker lain", () => {
+  const dikonfirmasi = konfirmasiWaktuBlocker(pekanIni.blocker, snj312.id, draftWaktu({ selesai: "2026-12-01T17:00" }), SEKARANG)!
+  const baru = dikonfirmasi.find((item) => item.id === snj312.id)!
+  assert.deepEqual(draftWaktuDariRiwayat(baru), { mulai: "2026-12-01T09:00", selesai: "2026-12-01T17:00" })
+  assert.deepEqual(draftWaktuDariRiwayat(blockerIni("blk-1130-02")), { mulai: "2026-11-27T14:00", selesai: "" })
+  const koreksi = konfirmasiWaktuBlocker(dikonfirmasi, snj312.id, draftWaktu({ mulai: "2026-12-01T08:00" }), SEKARANG)!
+  const dikoreksi = koreksi.find((item) => item.id === snj312.id)!
+  assert.deepEqual(dikoreksi.riwayat, { sumber: "dikonfirmasi", transisi: [{ status: "blocked", pada: "2026-12-01T01:00:00.000Z" }] })
+  assert.equal(dikoreksi.bukti, "manual")
+  assert.deepEqual(koreksi.filter((item) => item.id !== snj312.id), pekanIni.blocker.filter((item) => item.id !== snj312.id))
+  assert.equal(konfirmasiWaktuBlocker(dikonfirmasi, snj312.id, draftWaktu({ mulai: "2026-12-02T09:00" }), SEKARANG), null)
+})
+
+test("waktu blocker yang disimpan tanpa perubahan mengembalikan daftar yang sama persis, termasuk format waktu dan label bukti", () => {
+  const diubahTangan = pekanIni.blocker.filter((item) => draftWaktuDariRiwayat(item) !== null)
+  assert.ok(diubahTangan.length > 0)
+  for (const item of diubahTangan) {
+    const sama = konfirmasiWaktuBlocker(pekanIni.blocker, item.id, draftWaktuDariRiwayat(item)!, SEKARANG)!
+    assert.equal(JSON.stringify(sama), JSON.stringify(pekanIni.blocker))
+  }
+  const lama = blockerIni("blk-1130-02")
+  const awal = draftWaktuDariRiwayat(lama)!
+  const diubah = konfirmasiWaktuBlocker(pekanIni.blocker, lama.id, { ...awal, selesai: "2026-11-27T16:00" }, SEKARANG)!
+  assert.notEqual(JSON.stringify(diubah), JSON.stringify(pekanIni.blocker))
+
+  const dikonfirmasi = konfirmasiWaktuBlocker(pekanIni.blocker, snj312.id, draftWaktu({ selesai: "2026-12-01T17:00" }), SEKARANG)!
+  const ulang = konfirmasiWaktuBlocker(dikonfirmasi, snj312.id, draftWaktu({ selesai: "2026-12-01T17:00" }), SEKARANG)!
+  assert.equal(JSON.stringify(ulang), JSON.stringify(dikonfirmasi))
+})
+
+test("waktu blocker tanpa perubahan tetap ditolak bila sudah tidak lolos validasi", () => {
+  const lama = blockerIni("blk-1130-02")
+  const jauhKemudian = new Date("2027-06-01T00:00:00Z")
+  assert.equal(konfirmasiWaktuBlocker(pekanIni.blocker, lama.id, draftWaktuDariRiwayat(lama)!, jauhKemudian), null)
+})
+
+test("riwayat dari Jira atau dengan bentuk di luar form tidak bisa dikoreksi lewat form waktu", () => {
+  assert.equal(draftWaktuDariRiwayat(blockerIni("blk-1130-01")), null)
+  assert.equal(draftWaktuDariRiwayat(snj312), null)
+  const kompleks = pekanLalu.blocker.find((item) => item.id === "blk-1123-02")!
+  assert.equal(kompleks.riwayat!.sumber, "dikonfirmasi")
+  assert.equal(draftWaktuDariRiwayat(kompleks), null)
+})
+
+test("blocker tanpa transisi Blocked diperlakukan sebagai hanya status saat ini, dan transisi Jira yang ada tidak hilang saat dikonfirmasi", () => {
+  assert.equal(hanyaStatusSaatIni(snj312), true)
+  assert.equal(hanyaStatusSaatIni(blockerIni("blk-1130-01")), false)
+  const tanpaBlocked: BlockerPekan = { ...snj312, riwayat: { sumber: "jira", transisi: [{ status: "berjalan", pada: "2026-11-30T02:00:00Z" }] } }
+  assert.equal(waktuTungguBlocker(tanpaBlocked, SEKARANG).jenis, "observasi")
+  assert.equal(hanyaStatusSaatIni(tanpaBlocked), true)
+  const daftar = konfirmasiWaktuBlocker([tanpaBlocked], snj312.id, draftWaktu(), SEKARANG)!
+  assert.deepEqual(daftar[0]!.riwayat, {
+    sumber: "dikonfirmasi",
+    transisi: [
+      { status: "berjalan", pada: "2026-11-30T02:00:00Z" },
+      { status: "blocked", pada: "2026-12-01T02:00:00.000Z" },
+    ],
+  })
+  assert.equal(waktuTungguBlocker(daftar[0]!, SEKARANG).jenis, "riwayat")
+})
+
+const draftKontribusi = (ubah: Partial<DraftKontribusi> = {}): DraftKontribusi => ({
+  deskripsi: "Sesi tanya jawab dengan tim gerai",
+  hasilId: "",
+  ...ubah,
+})
+
+test("validasi kontribusi di luar Jira: deskripsi wajib dan tautan harus ke hasil baseline", () => {
+  assert.deepEqual(validasiKontribusi(draftKontribusi(), baselineIni), {})
+  assert.deepEqual(validasiKontribusi(draftKontribusi(), null), {})
+  assert.deepEqual(Object.keys(validasiKontribusi(draftKontribusi({ deskripsi: "  " }), baselineIni)), ["deskripsi"])
+  assert.deepEqual(Object.keys(validasiKontribusi(draftKontribusi({ deskripsi: "x".repeat(maksTeks.deskripsi + 1) }), baselineIni)), ["deskripsi"])
+  assert.deepEqual(validasiKontribusi(draftKontribusi({ hasilId: komitmenIni(13) }), baselineIni), {})
+  assert.deepEqual(Object.keys(validasiKontribusi(draftKontribusi({ hasilId: "kmt-tidak-ada" }), baselineIni)), ["hasilId"])
+  assert.deepEqual(Object.keys(validasiKontribusi(draftKontribusi({ hasilId: komitmenIni(13) }), null)), ["hasilId"])
+})
+
+test("kontribusi di luar Jira baru: catatan manual, tanpa tautan atau menyalin tiket hasil yang dipilih", () => {
+  const tanpa = tambahKontribusi(pekanIni.kontribusi, "nirmala", draftKontribusi({ deskripsi: "  Sesi tanya jawab  " }), baselineIni, pekanIni)!
+  assert.deepEqual(tanpa.at(-1), {
+    id: "ctr-1130-16",
+    picId: "nirmala",
+    jenis: "luar-jira",
+    deskripsi: "Sesi tanya jawab",
+    hasilId: null,
+    tiket: [],
+    bukti: "manual",
+  })
+  const terkait = tambahKontribusi(tanpa, "nirmala", draftKontribusi({ hasilId: komitmenIni(5) }), baselineIni, pekanIni)!
+  assert.deepEqual([terkait.at(-1)!.id, terkait.at(-1)!.hasilId, terkait.at(-1)!.tiket], ["ctr-1130-17", komitmenIni(5), ["ATL-132", "ATL-133"]])
+  assert.equal(pekanIni.kontribusi.length, 15)
+})
+
+test("kontribusi di luar Jira yang tidak valid tidak pernah menjadi data", () => {
+  assert.equal(tambahKontribusi(pekanIni.kontribusi, "nirmala", draftKontribusi({ deskripsi: "" }), baselineIni, pekanIni), null)
+  assert.equal(tambahKontribusi(pekanIni.kontribusi, "orang-lain", draftKontribusi(), baselineIni, pekanIni), null)
+  assert.equal(tambahKontribusi(pekanIni.kontribusi, "ari", draftKontribusi(), baselineIni, pekanIni), null)
+  assert.equal(tambahKontribusi(pekanIni.kontribusi, "nirmala", draftKontribusi({ hasilId: "x" }), baselineIni, pekanIni), null)
+})
+
+test("kontribusi kedua satu PIC pada hasil yang sama tidak menggandakan total tim", () => {
+  const sebelum = gabungKontribusi(pekanIni.kontribusi, baselineIni, pekanIni.selesai)
+  const totalSebelum = totalKontribusiTim(sebelum)
+  const selesaiSebelum = hasilSelesaiUnik(sebelum, baselineIni, pekanIni.selesai)
+  const punyaTaufik = sebelum.filter((item) => item.picId === "taufik" && item.hasilId === komitmenIni(13)).length
+  assert.ok(punyaTaufik >= 2)
+
+  const tambah = (daftar: readonly Kontribusi[], deskripsi: string) =>
+    tambahKontribusi(daftar, "taufik", draftKontribusi({ deskripsi, hasilId: komitmenIni(13) }), baselineIni, pekanIni)!
+  const satu = tambah(pekanIni.kontribusi, "Pendampingan verifikasi di gerai")
+  const dua = tambah(satu, "Dokumentasi langkah verifikasi")
+  for (const daftar of [satu, dua]) {
+    const gabungan = gabungKontribusi(daftar, baselineIni, pekanIni.selesai)
+    assert.deepEqual(totalKontribusiTim(gabungan), totalSebelum)
+    assert.equal(hasilSelesaiUnik(gabungan, baselineIni, pekanIni.selesai), selesaiSebelum)
+  }
+  const gabungDua = gabungKontribusi(dua, baselineIni, pekanIni.selesai)
+  assert.equal(gabungDua.filter((item) => item.picId === "taufik" && item.hasilId === komitmenIni(13)).length, punyaTaufik + 2)
+
+  const tanpaTautan = gabungKontribusi(tambahKontribusi(pekanIni.kontribusi, "taufik", draftKontribusi(), baselineIni, pekanIni)!, baselineIni, pekanIni.selesai)
+  assert.deepEqual(totalKontribusiTim(tanpaTautan), { hasilUnik: totalSebelum.hasilUnik, kontribusiLain: totalSebelum.kontribusiLain + 1 })
+})
+
+test("tampilan individu setelah kontribusi baru tetap berurutan abjad, tanpa skor dan peringkat", () => {
+  const sebelum = kontribusiPerPic(pekanIni.kontribusi, pekanIni.kpi, people)
+  let daftar: readonly Kontribusi[] = pekanIni.kontribusi
+  for (let i = 0; i < 12; i += 1) {
+    daftar = tambahKontribusi(daftar, "taufik", draftKontribusi({ deskripsi: `Pekerjaan ${i}` }), baselineIni, pekanIni)!
+  }
+  const sesudah = kontribusiPerPic(daftar, pekanIni.kpi, people)
+  assert.deepEqual(sesudah.map((item) => item.person.id), sebelum.map((item) => item.person.id))
+  for (const item of sesudah) assert.deepEqual(Object.keys(item).sort(), ["kosong", "kpi", "perJenis", "person"])
+  assert.equal(sesudah.find((item) => item.person.id === "taufik")!.perJenis["luar-jira"].length, 13)
+  assert.deepEqual(
+    sesudah.filter((item) => item.person.id !== "taufik").map((item) => item.perJenis),
+    sebelum.filter((item) => item.person.id !== "taufik").map((item) => item.perJenis),
+  )
+})
+
+test("kerja yang diketik manual tidak dianggap berasal dari standup", () => {
+  const perJenis = (daftar: readonly Kontribusi[], picId: string) =>
+    kontribusiPerPic(daftar, pekanIni.kpi, people).find((item) => item.person.id === picId)!.perJenis
+  const tanpaStandup = (daftar: readonly Kontribusi[], picId: string) => !adaDariStandup(perJenis(daftar, picId))
+
+  assert.ok(tanpaStandup([], "laksmi"))
+  assert.ok(tanpaStandup(pekanIni.kontribusi, "laksmi"))
+  const manual = tambahKontribusi(pekanIni.kontribusi, "laksmi", draftKontribusi({ deskripsi: "Sesi pelatihan kasir" }), baselineIni, pekanIni)!
+  assert.ok(tanpaStandup(manual, "laksmi"))
+
+  assert.ok(tanpaStandup(pekanIni.kontribusi, "nirmala"), "luar-jira manual dari fixture tidak menyembunyikan peringatan")
+  assert.ok(tanpaStandup(pekanIni.kontribusi, "taufik"))
+  assert.ok(!tanpaStandup(pekanIni.kontribusi, "sekar"))
+  assert.ok(!tanpaStandup(pekanIni.kontribusi, "bagas"))
+
+  const lain = (jenis: Kontribusi["jenis"], bukti: Kontribusi["bukti"]): Kontribusi => ({
+    id: `x-${jenis}-${bukti}`, picId: "laksmi", jenis, deskripsi: "x", hasilId: null, tiket: [], bukti,
+  })
+  assert.ok(!tanpaStandup([lain("review", "sumber")], "laksmi"))
+  assert.ok(!tanpaStandup([lain("bantuan", "menunggu")], "laksmi"))
+  assert.ok(!tanpaStandup([lain("luar-jira", "sumber")], "laksmi"))
+  assert.ok(tanpaStandup([lain("review", "manual"), lain("bantuan", "manual"), lain("luar-jira", "manual")], "laksmi"))
+  assert.ok(tanpaStandup([lain("hasil", "sumber")], "laksmi"), "hasil datang dari Jira, bukan standup")
+  assert.ok(!tanpaStandup([lain("luar-jira", "manual"), lain("review", "sumber")], "laksmi"))
+})
+
+const draftKpi = (ubah: Partial<DraftKpi> = {}): DraftKpi => ({
+  nama: "Waktu respons permintaan desain",
+  target: "4",
+  aktual: "3,5",
+  satuan: "jam",
+  arah: "turun",
+  periode: "30 Nov – 4 Des 2026",
+  buktiTeks: "Catatan Ari dari standup 2 Des 2026",
+  ...ubah,
+})
+
+test("angka KPI dibaca dengan koma atau titik desimal dan menolak yang bukan angka terhingga", () => {
+  assert.equal(angkaDariTeks("97,5"), 97.5)
+  assert.equal(angkaDariTeks("97.5"), 97.5)
+  assert.equal(angkaDariTeks(" 0 "), 0)
+  assert.equal(angkaDariTeks("1000000000"), 1_000_000_000)
+  for (const salah of ["", "abc", "1e5", "-1", "+1", "1.000.000", "1,2,3", ".5", "5.", "NaN", "Infinity", "1000000001", "97,125", "9".repeat(400)]) {
+    assert.equal(angkaDariTeks(salah), null, salah)
+  }
+  assert.equal(teksDariAngka(97.5), "97,5")
+  assert.equal(teksDariAngka(null), "")
+  assert.equal(angkaDariTeks(teksDariAngka(0.25)), 0.25)
+})
+
+test("validasi KPI memeriksa nama, target, aktual, satuan, arah, periode, dan bukti", () => {
+  assert.deepEqual(validasiKpi(draftKpi()), {})
+  assert.deepEqual(validasiKpi(draftKpi({ aktual: "" })), {})
+  assert.deepEqual(validasiKpi(draftKpi({ target: "0", aktual: "0" })), {})
+  assert.deepEqual(Object.keys(validasiKpi(draftKpi({ nama: " " }))), ["nama"])
+  assert.deepEqual(Object.keys(validasiKpi(draftKpi({ nama: "x".repeat(maksTeks.namaKpi + 1) }))), ["nama"])
+  assert.deepEqual(Object.keys(validasiKpi(draftKpi({ target: "" }))), ["target"])
+  assert.deepEqual(Object.keys(validasiKpi(draftKpi({ target: "tinggi" }))), ["target"])
+  assert.deepEqual(Object.keys(validasiKpi(draftKpi({ aktual: "belum" }))), ["aktual"])
+  assert.deepEqual(Object.keys(validasiKpi(draftKpi({ aktual: "Infinity" }))), ["aktual"])
+  assert.deepEqual(Object.keys(validasiKpi(draftKpi({ satuan: "" }))), ["satuan"])
+  assert.deepEqual(Object.keys(validasiKpi(draftKpi({ satuan: "x".repeat(maksTeks.satuan + 1) }))), ["satuan"])
+  assert.deepEqual(Object.keys(validasiKpi(draftKpi({ arah: "" }))), ["arah"])
+  assert.deepEqual(Object.keys(validasiKpi(draftKpi({ arah: "datar" }))), ["arah"])
+  assert.deepEqual(Object.keys(validasiKpi(draftKpi({ periode: "" }))), ["periode"])
+  assert.deepEqual(Object.keys(validasiKpi(draftKpi({ periode: "p".repeat(maksTeks.periode + 1) }))), ["periode"])
+  assert.deepEqual(Object.keys(validasiKpi(draftKpi({ buktiTeks: "" }))), ["buktiTeks"])
+  assert.deepEqual(Object.keys(validasiKpi(draftKpi({ buktiTeks: "b".repeat(maksTeks.buktiTeks + 1) }))), ["buktiTeks"])
+})
+
+test("KPI baru untuk seseorang: catatan manual dengan target, aktual, satuan, periode, dan bukti tersimpan", () => {
+  const daftar = simpanKpi(pekanIni.kpi, "bagas", null, draftKpi({ nama: " Waktu respons permintaan desain " }), pekanIni)!
+  assert.equal(daftar.length, pekanIni.kpi.length + 1)
+  assert.deepEqual(daftar.slice(0, -1), pekanIni.kpi)
+  assert.deepEqual(daftar.at(-1), {
+    id: "kpi-1130-01",
+    picId: "bagas",
+    nama: "Waktu respons permintaan desain",
+    target: 4,
+    aktual: 3.5,
+    satuan: "jam",
+    arah: "turun",
+    periode: "30 Nov – 4 Des 2026",
+    buktiTeks: "Catatan Ari dari standup 2 Des 2026",
+    bukti: "manual",
+  })
+  assert.equal(statusKpi(daftar.at(-1)!), "tercapai")
+  const lagi = simpanKpi(daftar, "bagas", null, draftKpi({ aktual: "" }), pekanIni)!
+  assert.equal(lagi.at(-1)!.id, "kpi-1130-02")
+  assert.equal(lagi.at(-1)!.aktual, null)
+  assert.equal(statusKpi(lagi.at(-1)!), "belum-tersedia")
+  assert.equal(new Set(lagi.map((item) => item.id)).size, lagi.length)
+  assert.equal(kontribusiPerPic([], lagi, people).find((item) => item.person.id === "bagas")!.kpi.length, 3)
+})
+
+test("KPI yang ada bisa diubah tanpa berpindah orang, dan aktual boleh dikosongkan", () => {
+  const sasaran = pekanIni.kpi.find((item) => item.picId === "taufik")!
+  const daftar = simpanKpi(pekanIni.kpi, "taufik", sasaran.id, draftKpi({ nama: "Pipeline harian", target: "99", aktual: "", satuan: "%", arah: "naik" }), pekanIni)!
+  assert.equal(daftar.length, pekanIni.kpi.length)
+  const baru = daftar.find((item) => item.id === sasaran.id)!
+  assert.deepEqual(
+    [baru.picId, baru.nama, baru.target, baru.aktual, baru.satuan, baru.arah, baru.bukti],
+    ["taufik", "Pipeline harian", 99, null, "%", "naik", "manual"],
+  )
+  assert.equal(statusKpi(baru), "belum-tersedia")
+  assert.deepEqual(daftar.filter((item) => item.id !== sasaran.id), pekanIni.kpi.filter((item) => item.id !== sasaran.id))
+  assert.equal(sasaran.bukti, "manual")
+  const sumber = pekanIni.kpi.find((item) => item.bukti === "sumber")!
+  assert.equal(simpanKpi(pekanIni.kpi, sumber.picId, sumber.id, draftKpi(), pekanIni)!.find((item) => item.id === sumber.id)!.bukti, "manual")
+})
+
+test("KPI yang disimpan tanpa perubahan nilai tetap berlabel bukti semula", () => {
+  const sumber = pekanIni.kpi.find((item) => item.bukti === "sumber")!
+  const draft = draftKpi({
+    nama: `  ${sumber.nama}  `,
+    target: teksDariAngka(sumber.target),
+    aktual: teksDariAngka(sumber.aktual),
+    satuan: sumber.satuan,
+    arah: sumber.arah,
+    periode: sumber.periode,
+    buktiTeks: sumber.buktiTeks,
+  })
+  const sama = simpanKpi(pekanIni.kpi, sumber.picId, sumber.id, draft, pekanIni)!
+  assert.deepEqual(sama, pekanIni.kpi)
+  assert.equal(sama.find((item) => item.id === sumber.id)!.bukti, "sumber")
+  const ubah = simpanKpi(pekanIni.kpi, sumber.picId, sumber.id, { ...draft, buktiTeks: `${sumber.buktiTeks} (revisi)` }, pekanIni)!
+  assert.equal(ubah.find((item) => item.id === sumber.id)!.bukti, "manual")
+  const aktualKosong = simpanKpi(pekanIni.kpi, sumber.picId, sumber.id, { ...draft, aktual: "" }, pekanIni)!
+  assert.equal(aktualKosong.find((item) => item.id === sumber.id)!.bukti, "manual")
+})
+
+test("KPI yang tidak valid, milik orang lain, atau tidak ada tidak pernah menjadi data", () => {
+  const taufik = pekanIni.kpi.find((item) => item.picId === "taufik")!
+  assert.equal(simpanKpi(pekanIni.kpi, "taufik", null, draftKpi({ target: "x" }), pekanIni), null)
+  assert.equal(simpanKpi(pekanIni.kpi, "taufik", taufik.id, draftKpi({ nama: "" }), pekanIni), null)
+  assert.equal(simpanKpi(pekanIni.kpi, "orang-lain", null, draftKpi(), pekanIni), null)
+  assert.equal(simpanKpi(pekanIni.kpi, "ari", null, draftKpi(), pekanIni), null)
+  assert.equal(simpanKpi(pekanIni.kpi, "bagas", taufik.id, draftKpi(), pekanIni), null)
+  assert.equal(simpanKpi(pekanIni.kpi, "taufik", "kpi-tidak-ada", draftKpi(), pekanIni), null)
 })

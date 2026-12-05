@@ -9,15 +9,23 @@ import {
   rujukanRapat,
 } from "../fixtures/meetings.ts"
 import {
+  RUJUKAN_KOSONG,
   akhiranAksesibel,
+  aturMom,
   awalanAksesibel,
   batalkanKejadian,
   bisaDibatalkan,
+  bisaDitautkan,
+  buatSeri,
   cariKejadian,
   geserMinggu,
   idKejadian,
+  idSeriBaru,
+  idSeriDipakai,
   keadaanKalender,
   kejadianPertamaSegmen,
+  lepasAction,
+  lepasBahan,
   segmenSeri,
   labelPola,
   labelRentangJam,
@@ -25,16 +33,26 @@ import {
   menitWib,
   mingguDariParameter,
   namaHari,
+  nilaiFormBaru,
   nilaiFormSeri,
+  pasangAction,
+  pasangBahan,
   perluas,
+  perubahanSama,
+  pengingatJatuhTempo,
   pengingatJendela,
+  pengingatLewatSebelumMulai,
   pengingatMendatang,
+  pengingatTercapai,
+  pengingatTerlewatBaru,
   pengecualianBerlaku,
   pertemuanBerikutnya,
   pindahKeLampau,
   pisahPengecualian,
   pulihkanKejadian,
+  rapatSudahLewat,
   rentangJamGrid,
+  seriTakBerubah,
   simpanSeri,
   statusSeri,
   susunLajur,
@@ -44,10 +62,12 @@ import {
   ubahKejadian,
   validasiFormKejadian,
   validasiFormSeri,
+  type BahanRapat,
   type MeetingSeries,
   type NilaiFormSeri,
   type PengecualianPertemuan,
   type PolaRutin,
+  type RujukanRapat,
 } from "./kalender.ts"
 
 const seri = (id: string): MeetingSeries => {
@@ -424,6 +444,19 @@ test("template yang belum pernah dikonfirmasi tidak membuat riwayat", () => {
   assert.equal(baru.dikonfirmasiPada, SEKARANG.toISOString())
 })
 
+test("template yang belum dikonfirmasi dan rangkaian nonaktif tidak pernah dianggap tanpa perubahan", () => {
+  const template = seri("s-sprint-planning-bentala")
+  assert.equal(statusSeri(template), "belum-dikonfirmasi")
+  const { hasil } = validasiFormSeri(nilaiFormSeri(template))
+  assert.ok(hasil)
+  assert.equal(seriTakBerubah(template, hasil), false)
+  const nonaktif = { ...seri("s-weekly-holding"), aktif: false }
+  const formNonaktif = validasiFormSeri(nilaiFormSeri(nonaktif)).hasil
+  assert.ok(formNonaktif)
+  assert.equal(statusSeri(nonaktif), "nonaktif")
+  assert.equal(seriTakBerubah(nonaktif, formNonaktif), false)
+})
+
 test("mengubah satu pertemuan lama dibandingkan dengan versi rangkaian saat itu", () => {
   const { baru } = sunting("s-weekly-holding", { jam: "15:30" })
   const sama = ubahKejadian(baru, [], "2026-11-27", {
@@ -700,6 +733,18 @@ test("teks aksesibel pertemuan memuat hari, tanggal, jam WIB, judul, lokasi, dan
     `${awalanAksesibel(diubah)}${diubah.judul}${akhiranAksesibel(diubah)}`,
     "Senin, 30 Nov 2026, 10.00–10.30 WIB, Briefing Senin, Ruang rapat lantai 3, jadwal diubah dari rangkaian",
   )
+  const sekali = sekaliDasar()
+  const [sekaliDiubah] = perluas(
+    [sekali],
+    ubahKejadian(sekali, [], "2026-12-03", geser("2026-12-03", "13:00")),
+    "2026-12-03",
+    "2026-12-03",
+  )
+  assert.ok(sekaliDiubah)
+  assert.equal(
+    akhiranAksesibel(sekaliDiubah),
+    ", Ruang rapat lantai 3, jadwal diubah dari jadwal awal",
+  )
 })
 
 test("label pola terbaca untuk keempat jenis", () => {
@@ -816,6 +861,598 @@ test("validasi form rangkaian menolak tanggal mulai di luar batas kalender", () 
   assert.equal(luar.galat.mulai?.includes("1900 dan 2100"), true)
   assert.equal(validasiFormSeri({ ...dasar, mulai: "1899-12-31" }).hasil, null)
   assert.ok(validasiFormSeri({ ...dasar, mulai: "2100-12-31" }).hasil)
+})
+
+const sekaliDasar = (ubah: Partial<MeetingSeries> = {}): MeetingSeries => ({
+  id: "s-vendor-barcode",
+  judul: "Rapat vendor pemindai barcode",
+  jenis: "sprint-review",
+  pola: { tipe: "sekali" },
+  mulai: "2026-12-03",
+  jam: "11:00",
+  durasiMenit: 60,
+  lokasi: "Ruang rapat lantai 3",
+  tautan: null,
+  pengingatMenit: 15,
+  aktif: true,
+  dikonfirmasiPada: SEKARANG.toISOString(),
+  ...ubah,
+})
+
+const geser = (
+  tanggal: string,
+  jam: string,
+  durasiMenit = 60,
+  lokasi = "Ruang rapat lantai 3",
+) => ({ tanggal, jam, durasiMenit, lokasi, tautan: null })
+
+test("rapat sekali: satu kejadian pada tanggalnya, tidak ada sebelum atau sesudahnya", () => {
+  const sekali = sekaliDasar()
+  assert.deepEqual(tanggalPola(sekali, "2026-11-01", "2027-12-31"), ["2026-12-03"])
+  assert.deepEqual(tanggalPola(sekali, "2026-12-03", "2026-12-03"), ["2026-12-03"])
+  assert.deepEqual(tanggalPola(sekali, "2026-12-04", "2027-12-31"), [])
+  assert.deepEqual(tanggalPola(sekali, "2026-11-01", "2026-12-02"), [])
+
+  const [kejadian, ...sisa] = perluas([sekali], [], "2026-11-30", "2026-12-06")
+  assert.equal(sisa.length, 0)
+  assert.equal(kejadian?.id, "s-vendor-barcode@2026-12-03")
+  assert.equal(kejadian?.mulai.toISOString(), "2026-12-03T04:00:00.000Z")
+  assert.equal(kejadian?.selesai.toISOString(), "2026-12-03T05:00:00.000Z")
+  assert.equal(kejadian?.status, "terjadwal")
+  assert.equal(kejadian?.jenis, "sprint-review")
+  assert.equal(labelPola(sekali), "Sekali saja")
+  assert.equal(cariKejadian([sekali], [], "s-vendor-barcode@2026-12-03")?.judul, sekali.judul)
+  assert.equal(cariKejadian([sekali], [], "s-vendor-barcode@2026-12-10"), null)
+  assert.equal(pertemuanBerikutnya(sekali, [], "2026-12-01", 3).length, 1)
+  assert.equal(pertemuanBerikutnya(sekali, [], "2026-12-04", 3).length, 0)
+})
+
+test("rapat sekali muncul di jendela pengingat bersama rangkaian lain", () => {
+  const semua = [...rangkaianRapat, sekaliDasar()]
+  const daftar = pengingatJendela(semua, pengecualianRapat, SEKARANG, 7)
+  const sekali = daftar.find((item) => item.kejadian.serieId === "s-vendor-barcode")
+  assert.equal(sekali?.waktu.toISOString(), "2026-12-03T03:45:00.000Z")
+  assert.equal(daftar.length, 6)
+})
+
+test("mengedit rapat sekali memindahkannya tanpa mengganti id, dan menyamakan lagi menghapus pengecualian", () => {
+  const sekali = sekaliDasar()
+  const pengecualian = ubahKejadian(sekali, [], "2026-12-03", geser("2026-12-08", "13:30", 45, "Rapat daring"))
+  assert.equal(pengecualian.length, 1)
+  const [dipindah] = perluas([sekali], pengecualian, "2026-11-30", "2026-12-13")
+  assert.equal(dipindah?.id, "s-vendor-barcode@2026-12-03")
+  assert.equal(dipindah?.tanggal, "2026-12-08")
+  assert.equal(dipindah?.status, "diubah")
+  assert.equal(dipindah?.mulai.toISOString(), "2026-12-08T06:30:00.000Z")
+  assert.equal(dipindah?.selesai.toISOString(), "2026-12-08T07:15:00.000Z")
+  assert.equal(dipindah?.lokasi, "Rapat daring")
+  assert.deepEqual(perluas([sekali], pengecualian, "2026-11-30", "2026-12-06"), [])
+  assert.equal(cariKejadian([sekali], pengecualian, "s-vendor-barcode@2026-12-03")?.tanggal, "2026-12-08")
+
+  const kembali = ubahKejadian(sekali, pengecualian, "2026-12-03", geser("2026-12-03", "11:00"))
+  assert.deepEqual(kembali, [])
+})
+
+test("rangkaian aktif tanpa perubahan dikenali dari hasil form, apa pun urutan kunci polanya", () => {
+  for (const item of [...rangkaianRapat, sekaliDasar()].filter((s) => s.aktif)) {
+    const { hasil } = validasiFormSeri(nilaiFormSeri(item))
+    assert.ok(hasil, item.id)
+    assert.equal(seriTakBerubah(item, hasil), true, item.id)
+  }
+  const mingguan = seri("s-weekly-holding")
+  const { hasil } = validasiFormSeri(nilaiFormSeri(mingguan))
+  assert.ok(hasil)
+  assert.equal(seriTakBerubah({ ...mingguan, pola: { hari: 5, tipe: "mingguan" } }, hasil), true)
+  const berubah = (ubah: Partial<NilaiFormSeri>) => {
+    const form = validasiFormSeri({ ...nilaiFormSeri(mingguan), ...ubah }).hasil
+    assert.ok(form)
+    return seriTakBerubah(mingguan, form)
+  }
+  assert.equal(berubah({ judul: "Weekly Holding Grup" }), false)
+  assert.equal(berubah({ hariMingguan: "4" }), false)
+  assert.equal(berubah({ mulai: "2026-10-09" }), false)
+  assert.equal(berubah({ jam: "14:05" }), false)
+  assert.equal(berubah({ durasi: "50" }), false)
+  assert.equal(berubah({ lokasi: "Ruang rapat lantai 3" }), false)
+  assert.equal(berubah({ tautan: "https://rapat.example/ruang" }), false)
+  assert.equal(berubah({ pengingat: "" }), false)
+  assert.equal(berubah({ tipePola: "siklus", hariSiklus: "7" }), false)
+  assert.equal(berubah({ judul: `  ${mingguan.judul}  ` }), true)
+})
+
+test("perubahan pertemuan dibandingkan dengan keadaan sekarang: sama bila kelima isian sama, termasuk pertemuan yang sudah diubah", () => {
+  const sekali = sekaliDasar()
+  const asal = cariKejadian([sekali], [], "s-vendor-barcode@2026-12-03")
+  assert.ok(asal)
+  assert.equal(perubahanSama(geser("2026-12-03", "11:00"), asal), true)
+  assert.equal(perubahanSama(geser("2026-12-03", "11:30"), asal), false)
+
+  const pengecualian = ubahKejadian(sekali, [], "2026-12-03", geser("2026-12-08", "13:30", 45, "Rapat daring"))
+  const dipindah = cariKejadian([sekali], pengecualian, "s-vendor-barcode@2026-12-03")
+  assert.equal(dipindah?.status, "diubah")
+  assert.ok(dipindah)
+  const ulang = geser("2026-12-08", "13:30", 45, "Rapat daring")
+  assert.equal(perubahanSama(ulang, dipindah), true)
+  assert.deepEqual(ubahKejadian(sekali, pengecualian, "2026-12-03", ulang), pengecualian)
+  for (const ubah of [
+    { ...ulang, tanggal: "2026-12-09" },
+    { ...ulang, jam: "13:31" },
+    { ...ulang, durasiMenit: 60 },
+    { ...ulang, lokasi: "Rapat luring" },
+    { ...ulang, tautan: "https://rapat.example/ruang" },
+  ]) {
+    assert.equal(perubahanSama(ubah, dipindah), false, JSON.stringify(ubah))
+  }
+  assert.equal(perubahanSama(geser("2026-12-03", "11:00"), dipindah), false)
+
+  const holding = seri("s-weekly-holding")
+  const biasa = cariKejadian([holding], [], "s-weekly-holding@2026-12-04")
+  assert.ok(biasa)
+  const samaBiasa = { tanggal: biasa.tanggal, jam: biasa.jam, durasiMenit: biasa.durasiMenit, lokasi: biasa.lokasi, tautan: biasa.tautan }
+  assert.equal(perubahanSama(samaBiasa, biasa), true)
+  assert.deepEqual(ubahKejadian(holding, [], "2026-12-04", samaBiasa), [])
+})
+
+test("membatalkan rapat sekali menghilangkannya dari kalender dan bisa dipulihkan", () => {
+  const sekali = sekaliDasar()
+  const kejadian = cariKejadian([sekali], [], "s-vendor-barcode@2026-12-03")
+  assert.ok(kejadian)
+  assert.equal(bisaDitautkan(kejadian), true)
+  const batal = batalkanKejadian([], kejadian)
+  assert.deepEqual(perluas([sekali], batal, "2026-11-30", "2026-12-06"), [])
+  const [tercatat] = perluas([sekali], batal, "2026-11-30", "2026-12-06", { sertakanBatal: true })
+  assert.equal(tercatat?.status, "batal")
+  assert.equal(bisaDitautkan(tercatat!), false)
+  assert.equal(cariKejadian([sekali], batal, "s-vendor-barcode@2026-12-03"), null)
+  assert.equal(perluas([sekali], pulihkanKejadian(batal, sekali.id, "2026-12-03"), "2026-12-03", "2026-12-03").length, 1)
+})
+
+test("memajukan satu pertemuan tidak menggeser yang lain, juga dengan rapat sekali di sebelah rangkaian", () => {
+  const holding = seri("s-weekly-holding")
+  const sekali = sekaliDasar({ mulai: "2026-12-04", jam: "11:00" })
+  const semua = [...rangkaianRapat, sekali]
+  const waktu = (daftar: ReturnType<typeof perluas>) =>
+    new Map(daftar.map((item) => [item.id, item.mulai.toISOString()]))
+  const sebelum = waktu(perluas(semua, pengecualianRapat, "2026-12-01", "2027-01-31"))
+
+  const majuHolding = ubahKejadian(holding, pengecualianRapat, "2026-12-04", geser("2026-12-03", "09:00", 45, "Rapat daring"))
+  const sesudah = waktu(perluas(semua, majuHolding, "2026-12-01", "2027-01-31"))
+  const berubah = [...sesudah].filter(([id, mulai]) => sebelum.get(id) !== mulai)
+  assert.deepEqual(berubah, [["s-weekly-holding@2026-12-04", "2026-12-03T02:00:00.000Z"]])
+  assert.equal(sesudah.get("s-weekly-holding@2026-12-11"), sebelum.get("s-weekly-holding@2026-12-11"))
+  assert.equal(sesudah.get("s-vendor-barcode@2026-12-04"), sebelum.get("s-vendor-barcode@2026-12-04"))
+
+  const majuSekali = ubahKejadian(sekali, pengecualianRapat, "2026-12-04", geser("2026-12-02", "16:00"))
+  const lain = waktu(perluas(semua, majuSekali, "2026-12-01", "2027-01-31"))
+  const berubahLagi = [...lain].filter(([id, mulai]) => sebelum.get(id) !== mulai)
+  assert.deepEqual(berubahLagi, [["s-vendor-barcode@2026-12-04", "2026-12-02T09:00:00.000Z"]])
+})
+
+test("menerapkan nilai ke rapat sekali mengganti rapatnya, tidak membuat versi atau pertemuan kedua", () => {
+  const sekali = sekaliDasar({ mulai: "2026-12-10" })
+  const nilai = { ...nilaiFormSeri(sekali), mulai: "2026-12-15", judul: "Rapat vendor, dipindah", jenis: "briefing" }
+  const { hasil } = validasiFormSeri(nilai)
+  assert.ok(hasil)
+  const baru = terapkanSeri(sekali, hasil, SEKARANG, [])
+  assert.equal(baru.riwayat, undefined)
+  assert.equal(baru.judul, "Rapat vendor, dipindah")
+  assert.equal(baru.jenis, sekali.jenis)
+  assert.deepEqual(
+    perluas([baru], [], "2026-12-01", "2026-12-31").map((item) => item.id),
+    ["s-vendor-barcode@2026-12-15"],
+  )
+})
+
+test("template belum aktif sampai dikonfirmasi; rapat yang dibuat Ari dengan tanggal dan jam langsung terkonfirmasi", () => {
+  const templat = rangkaianRapat.filter((item) => item.id.endsWith("-bentala"))
+  assert.equal(templat.length, 2)
+  for (const item of templat) assert.equal(statusSeri(item), "belum-dikonfirmasi")
+  assert.deepEqual(perluas(templat, [], "2026-12-01", "2027-03-31"), [])
+
+  const baru = buatSeri("briefing", sekaliDasar(), SEKARANG, new Set())
+  assert.equal(baru.aktif, true)
+  assert.match(baru.dikonfirmasiPada ?? "", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+  assert.equal(baru.dikonfirmasiPada, SEKARANG.toISOString())
+  assert.equal(statusSeri(baru), "aktif")
+  const semua = [...rangkaianRapat, baru]
+  assert.ok(perluas(semua, pengecualianRapat, "2026-12-01", "2026-12-31").some((item) => item.serieId === baru.id))
+  assert.ok(!perluas(semua, pengecualianRapat, "2026-12-01", "2027-03-31").some((item) => item.serieId.endsWith("-bentala")))
+  assert.equal(statusSeri(seri("s-sprint-planning-bentala")), "belum-dikonfirmasi")
+})
+
+const idJatuhTempo = (
+  rangkaian: readonly MeetingSeries[],
+  pengecualian: readonly PengecualianPertemuan[],
+  dari: string,
+  sampai: string,
+) =>
+  pengingatJatuhTempo(rangkaian, pengecualian, new Date(dari), new Date(sampai)).map(
+    (item) => item.kejadian.id,
+  )
+
+test("pengingat jatuh tempo: tepi jendela, awal dikecualikan dan akhir disertakan", () => {
+  const atlas = "s-sprint-review-atlas@2026-12-02"
+  assert.deepEqual(
+    idJatuhTempo(rangkaianRapat, pengecualianRapat, "2026-12-02T06:44:59Z", "2026-12-02T06:45:00Z"),
+    [atlas],
+  )
+  assert.deepEqual(
+    idJatuhTempo(rangkaianRapat, pengecualianRapat, "2026-12-02T06:45:00Z", "2026-12-02T06:50:00Z"),
+    [],
+  )
+  assert.deepEqual(
+    idJatuhTempo(rangkaianRapat, pengecualianRapat, "2026-12-02T06:44:00Z", "2026-12-02T06:44:59Z"),
+    [],
+  )
+  assert.deepEqual(
+    idJatuhTempo(rangkaianRapat, pengecualianRapat, "2026-12-02T06:50:00Z", "2026-12-02T06:50:00Z"),
+    [],
+  )
+  assert.deepEqual(
+    idJatuhTempo(rangkaianRapat, pengecualianRapat, "2026-12-02T06:50:00Z", "2026-12-02T06:40:00Z"),
+    [],
+  )
+})
+
+test("pengingat jatuh tempo: tiap pengingat muncul tepat sekali pada jendela yang berurutan", () => {
+  const semua = [...rangkaianRapat, sekaliDasar()]
+  const muncul: string[] = []
+  const LANGKAH = 5 * 60_000
+  for (let t = SEKARANG.getTime(); t < new Date("2026-12-08T03:00:00Z").getTime(); t += LANGKAH) {
+    muncul.push(
+      ...pengingatJatuhTempo(semua, pengecualianRapat, new Date(t), new Date(t + LANGKAH)).map(
+        (item) => `${item.kejadian.id}|${item.waktu.toISOString()}`,
+      ),
+    )
+  }
+  assert.deepEqual(muncul, [
+    "s-sprint-review-atlas@2026-12-02|2026-12-02T06:45:00.000Z",
+    "s-vendor-barcode@2026-12-03|2026-12-03T03:45:00.000Z",
+    "s-sprint-planning-lentera@2026-12-03|2026-12-03T02:45:00.000Z",
+    "s-retrospective-jumat@2026-12-04|2026-12-04T02:45:00.000Z",
+    "s-weekly-holding@2026-12-04|2026-12-04T06:30:00.000Z",
+    "s-briefing-senin@2026-12-07|2026-12-07T01:50:00.000Z",
+  ].sort((a, b) => a.split("|")[1]!.localeCompare(b.split("|")[1]!)))
+})
+
+test("pengingat jatuh tempo: yang dibatalkan, tanpa pengingat, atau dari rangkaian tidak aktif tidak berbunyi", () => {
+  const atlas = seri("s-sprint-review-atlas")
+  const jendela: [string, string] = ["2026-12-02T06:00:00Z", "2026-12-02T06:50:00Z"]
+  assert.equal(idJatuhTempo(rangkaianRapat, pengecualianRapat, ...jendela).length, 1)
+
+  const batal = batalkanKejadian(pengecualianRapat, { serieId: atlas.id, tanggalAsli: "2026-12-02" })
+  assert.deepEqual(idJatuhTempo(rangkaianRapat, batal, ...jendela), [])
+
+  const tanpa = rangkaianRapat.map((item) => (item.id === atlas.id ? { ...item, pengingatMenit: null } : item))
+  assert.deepEqual(idJatuhTempo(tanpa, pengecualianRapat, ...jendela), [])
+
+  const nonaktif = rangkaianRapat.map((item) => (item.id === atlas.id ? { ...item, aktif: false } : item))
+  assert.deepEqual(idJatuhTempo(nonaktif, pengecualianRapat, ...jendela), [])
+
+  const belumTerkonfirmasi = [
+    ...rangkaianRapat,
+    sekaliDasar({ aktif: false, dikonfirmasiPada: null }),
+  ]
+  assert.deepEqual(
+    idJatuhTempo(belumTerkonfirmasi, pengecualianRapat, "2026-12-03T03:40:00Z", "2026-12-03T03:50:00Z"),
+    [],
+  )
+  assert.deepEqual(
+    idJatuhTempo([...rangkaianRapat, sekaliDasar()], pengecualianRapat, "2026-12-03T03:40:00Z", "2026-12-03T03:50:00Z"),
+    ["s-vendor-barcode@2026-12-03"],
+  )
+  assert.deepEqual(
+    idJatuhTempo(rangkaianRapat, pengecualianRapat, "2026-12-14T00:00:00Z", "2026-12-14T03:00:00Z"),
+    [],
+  )
+
+  const sekali = sekaliDasar()
+  const sekaliJendela: [string, string] = ["2026-12-03T03:40:00Z", "2026-12-03T03:50:00Z"]
+  assert.deepEqual(idJatuhTempo([sekali], [], ...sekaliJendela), ["s-vendor-barcode@2026-12-03"])
+  const sekaliBatal = batalkanKejadian([], { serieId: sekali.id, tanggalAsli: "2026-12-03" })
+  assert.deepEqual(idJatuhTempo([sekali], sekaliBatal, ...sekaliJendela), [])
+})
+
+test("pengingat jatuh tempo: pertemuan yang dipindah berbunyi pada waktu barunya, bukan waktu lamanya", () => {
+  const atlas = seri("s-sprint-review-atlas")
+  const dipindah = ubahKejadian(atlas, pengecualianRapat, "2026-12-02", {
+    ...geser("2026-12-02", "16:00"),
+    tautan: null,
+  })
+  assert.deepEqual(
+    idJatuhTempo(rangkaianRapat, dipindah, "2026-12-02T06:44:00Z", "2026-12-02T06:46:00Z"),
+    [],
+  )
+  assert.deepEqual(
+    idJatuhTempo(rangkaianRapat, dipindah, "2026-12-02T08:44:00Z", "2026-12-02T08:46:00Z"),
+    ["s-sprint-review-atlas@2026-12-02"],
+  )
+  const kehari = ubahKejadian(atlas, pengecualianRapat, "2026-12-02", geser("2026-12-05", "09:00"))
+  assert.deepEqual(
+    idJatuhTempo(rangkaianRapat, kehari, "2026-12-05T01:40:00Z", "2026-12-05T01:50:00Z"),
+    ["s-sprint-review-atlas@2026-12-02"],
+  )
+})
+
+test("pengingat jatuh tempo: rapat yang sudah mulai pada akhir jendela tetap berbunyi sekali selama belum selesai", () => {
+  const atlas = ["s-sprint-review-atlas@2026-12-02"]
+  assert.deepEqual(
+    idJatuhTempo(rangkaianRapat, pengecualianRapat, "2026-12-02T06:00:00Z", "2026-12-02T06:59:59Z"),
+    atlas,
+  )
+  assert.deepEqual(
+    idJatuhTempo(rangkaianRapat, pengecualianRapat, "2026-12-02T06:00:00Z", "2026-12-02T07:00:00Z"),
+    atlas,
+  )
+  assert.deepEqual(
+    idJatuhTempo(rangkaianRapat, pengecualianRapat, "2026-12-02T06:00:00Z", "2026-12-02T07:59:59Z"),
+    atlas,
+  )
+  assert.deepEqual(
+    idJatuhTempo(rangkaianRapat, pengecualianRapat, "2026-12-02T06:00:00Z", "2026-12-02T08:00:00Z"),
+    [],
+  )
+  assert.deepEqual(
+    idJatuhTempo(rangkaianRapat, pengecualianRapat, "2026-12-02T06:00:00Z", "2026-12-02T09:00:00Z"),
+    [],
+  )
+})
+
+test("pengingat jatuh tempo: satu lompatan jam yang melewati waktu pengingat dan awal rapat tetap memberi satu pengingat", () => {
+  const lompat = idJatuhTempo(
+    rangkaianRapat,
+    pengecualianRapat,
+    "2026-12-02T08:00:00Z",
+    "2026-12-03T03:17:00Z",
+  )
+  assert.deepEqual(lompat, ["s-sprint-planning-lentera@2026-12-03"])
+  assert.deepEqual(
+    idJatuhTempo(rangkaianRapat, pengecualianRapat, "2026-12-03T03:17:00Z", "2026-12-03T03:17:20Z"),
+    [],
+  )
+  assert.deepEqual(
+    idJatuhTempo(rangkaianRapat, pengecualianRapat, "2026-12-02T08:00:00Z", "2026-12-03T04:30:00Z"),
+    [],
+  )
+})
+
+test("pengingat tercapai: waktu pengingat sudah lewat atau tepat sekarang, tanpa pengingat tidak pernah", () => {
+  const [atlas] = perluas(rangkaianRapat, pengecualianRapat, "2026-12-02", "2026-12-02")
+  assert.ok(atlas)
+  assert.equal(pengingatTercapai(atlas, new Date("2026-12-02T06:44:59Z")), false)
+  assert.equal(pengingatTercapai(atlas, new Date("2026-12-02T06:45:00Z")), true)
+  assert.equal(pengingatTercapai({ ...atlas, pengingatMenit: null }, new Date("2026-12-02T07:30:00Z")), false)
+  const dipindah = ubahKejadian(seri("s-sprint-review-atlas"), pengecualianRapat, "2026-12-02", geser("2026-12-03", "16:00"))
+  const [kemudian] = perluas(rangkaianRapat, dipindah, "2026-12-03", "2026-12-03").filter(
+    (item) => item.serieId === "s-sprint-review-atlas",
+  )
+  assert.ok(kemudian)
+  assert.equal(pengingatTercapai(kemudian, new Date("2026-12-02T06:50:00Z")), false)
+  assert.equal(pengingatTercapai(kemudian, new Date("2026-12-03T08:45:00Z")), true)
+})
+
+test("pengingat lewat sebelum mulai: rapat belum mulai tetapi waktu pengingatnya sudah lewat", () => {
+  const mulai = new Date("2026-12-02T02:45:00Z")
+  const kejadian = { mulai, pengingatMenit: 15 }
+  assert.equal(pengingatLewatSebelumMulai(kejadian, new Date("2026-12-02T02:29:59Z")), false)
+  assert.equal(pengingatLewatSebelumMulai(kejadian, SEKARANG), true)
+  assert.equal(pengingatLewatSebelumMulai(kejadian, new Date("2026-12-02T02:45:00Z")), false)
+  assert.equal(pengingatLewatSebelumMulai({ mulai, pengingatMenit: null }, SEKARANG), false)
+  assert.equal(pengingatLewatSebelumMulai({ mulai, pengingatMenit: 5 }, SEKARANG), false)
+})
+
+test("pengingat terlewat baru: hanya bila hasil suntingan membuat waktu pengingat lewat, bukan yang sudah lewat sebelumnya", () => {
+  const atlas = seri("s-sprint-review-atlas")
+  const berikut = (dasar: MeetingSeries, sisa: readonly PengecualianPertemuan[]) =>
+    pertemuanBerikutnya(dasar, sisa, HARI_INI, 3)
+  const lama = berikut(atlas, pengecualianRapat)
+  const jam1350 = new Date("2026-12-02T06:50:00Z")
+  assert.equal(pengingatTerlewatBaru(lama, lama, jam1350), undefined, "waktu pengingat tidak berubah dan sudah lewat sebelum disunting")
+  assert.equal(pengingatTerlewatBaru(lama, lama, SEKARANG), undefined, "pengingat belum lewat")
+
+  const pindahAwal = sunting("s-sprint-review-atlas", { jam: "09:40" })
+  const awal = pengingatTerlewatBaru(lama, berikut(pindahAwal.baru, pindahAwal.sisa), SEKARANG)
+  assert.equal(awal?.id, "s-sprint-review-atlas@2026-12-02")
+
+  const pindahAkhir = sunting("s-sprint-review-atlas", { jam: "14:30" })
+  assert.equal(pengingatTerlewatBaru(lama, berikut(pindahAkhir.baru, pindahAkhir.sisa), SEKARANG), undefined)
+
+  const lebihAwal = sunting("s-sprint-review-atlas", { pengingat: "60" })
+  assert.equal(
+    pengingatTerlewatBaru(lama, berikut(lebihAwal.baru, lebihAwal.sisa), new Date("2026-12-02T06:30:00Z"))?.id,
+    "s-sprint-review-atlas@2026-12-02",
+    "pengingat diubah ke 60 menit sebelum mulai, waktunya (13.00) sudah lewat",
+  )
+
+  assert.equal(pengingatTerlewatBaru([], lama, jam1350)?.id, "s-sprint-review-atlas@2026-12-02", "tanpa jadwal sebelumnya (rangkaian baru atau diaktifkan kembali)")
+  assert.deepEqual(berikut({ ...atlas, aktif: false }, pengecualianRapat), [])
+  assert.equal(
+    pengingatTerlewatBaru(berikut({ ...atlas, aktif: false }, pengecualianRapat), lama, jam1350)?.id,
+    "s-sprint-review-atlas@2026-12-02",
+  )
+  assert.equal(pengingatTerlewatBaru(lama, lama.map((item) => ({ ...item, pengingatMenit: null })), jam1350), undefined)
+})
+
+const bahanDokumen: BahanRapat = { jenis: "dokumen", id: "d06", label: "Quotation modul pembayaran mitra" }
+const bahanLaporan: BahanRapat = { jenis: "laporan", id: "lap-2026-11-27", label: "Laporan mingguan 27 Nov 2026", keterangan: "Final" }
+
+test("menautkan bahan: tanpa duplikat per jenis dan id, dokumen dan laporan beda jenis boleh berbagi id", () => {
+  const satu = pasangBahan(RUJUKAN_KOSONG, bahanDokumen)
+  assert.deepEqual(satu.bahan, [bahanDokumen])
+  assert.equal(pasangBahan(satu, { ...bahanDokumen, label: "Label lain" }), satu)
+  const dua = pasangBahan(satu, bahanLaporan)
+  assert.deepEqual(dua.bahan, [bahanDokumen, bahanLaporan])
+  assert.equal(pasangBahan(dua, bahanLaporan), dua)
+  assert.equal(pasangBahan(dua, { ...bahanLaporan, jenis: "dokumen" }).bahan.length, 3)
+  assert.deepEqual(RUJUKAN_KOSONG, { bahan: [], mom: null, actionIds: [] })
+})
+
+test("melepas bahan hanya membuang yang cocok jenis dan id, dan tidak mengubah masukan", () => {
+  const rujukan: RujukanRapat = { bahan: [bahanDokumen, bahanLaporan], mom: null, actionIds: [] }
+  const hasil = lepasBahan(rujukan, { jenis: "laporan", id: "lap-2026-11-27" })
+  assert.deepEqual(hasil.bahan, [bahanDokumen])
+  assert.equal(rujukan.bahan.length, 2)
+  assert.deepEqual(lepasBahan(rujukan, { jenis: "dokumen", id: "lap-2026-11-27" }).bahan, rujukan.bahan)
+  assert.deepEqual(lepasBahan(RUJUKAN_KOSONG, bahanDokumen), RUJUKAN_KOSONG)
+})
+
+test("MoM hanya dokumen kategori mom, bisa diganti dan dilepas", () => {
+  const mom = { id: "d02", judul: "MoM Weekly Holding 27 Nov 2026", kategori: "mom" }
+  const terpasang = aturMom(RUJUKAN_KOSONG, mom)
+  assert.deepEqual(terpasang.mom, { id: "d02", label: mom.judul })
+  const diganti = aturMom(terpasang, { id: "d03", judul: "MoM Monthly Holding November 2026", kategori: "mom" })
+  assert.equal(diganti.mom?.id, "d03")
+  assert.equal(aturMom(diganti, { id: "d06", judul: "Quotation", kategori: "quotation" }), diganti)
+  assert.equal(aturMom(diganti, null).mom, null)
+  assert.equal(terpasang.mom?.id, "d02")
+})
+
+test("menautkan action: tanpa duplikat dan tanpa id kosong; id yang tidak dikenal tetap bisa dilepas", () => {
+  const satu = pasangAction(RUJUKAN_KOSONG, "a03")
+  assert.deepEqual(satu.actionIds, ["a03"])
+  assert.equal(pasangAction(satu, "a03"), satu)
+  assert.equal(pasangAction(satu, ""), satu)
+  const dua = pasangAction(satu, "zz-tidak-ada")
+  assert.deepEqual(dua.actionIds, ["a03", "zz-tidak-ada"])
+  assert.deepEqual(lepasAction(dua, "zz-tidak-ada").actionIds, ["a03"])
+  assert.deepEqual(lepasAction(dua, "a99").actionIds, ["a03", "zz-tidak-ada"])
+  assert.deepEqual(dua.actionIds, ["a03", "zz-tidak-ada"])
+})
+
+test("pertemuan yang dibatalkan menampilkan tautan tetapi tidak bisa ditautkan", () => {
+  const kejadian = cariKejadian(rangkaianRapat, pengecualianRapat, "s-weekly-holding@2026-12-04")
+  assert.ok(kejadian)
+  assert.equal(bisaDitautkan(kejadian), true)
+  const [batal] = perluas(
+    rangkaianRapat,
+    batalkanKejadian(pengecualianRapat, kejadian),
+    "2026-12-04",
+    "2026-12-04",
+    { sertakanBatal: true },
+  ).filter((item) => item.status === "batal")
+  assert.ok(batal)
+  assert.equal(bisaDitautkan(batal), false)
+  assert.ok(rujukanRapat["s-weekly-holding@2026-12-04"])
+})
+
+test("id seri baru: dari judul, unik terhadap yang ada dan sesamanya, aman untuk UID ICS", () => {
+  assert.equal(idSeriBaru("Rapat Vendor Barcode", new Set()), "s-rapat-vendor-barcode")
+  assert.equal(idSeriBaru("Évaluasi: Q1/2027!", new Set()), "s-evaluasi-q1-2027")
+  assert.equal(idSeriBaru("!!!", new Set()), "s-rapat")
+  assert.equal(idSeriBaru("   ", new Set()), "s-rapat")
+  assert.ok(idSeriBaru("x".repeat(80), new Set()).length <= 42)
+  assert.ok(!idSeriBaru("a".repeat(39) + " b", new Set()).endsWith("-"))
+
+  const dipakai = new Set(rangkaianRapat.map((item) => item.id))
+  assert.equal(idSeriBaru("Weekly Holding", dipakai), "s-weekly-holding-2")
+  dipakai.add("s-weekly-holding-2")
+  assert.equal(idSeriBaru("Weekly Holding", dipakai), "s-weekly-holding-3")
+
+  const hasil = new Set<string>()
+  for (let i = 0; i < 25; i += 1) hasil.add(idSeriBaru("Rapat", (hasil.size === 0 ? new Set<string>() : hasil)))
+  assert.equal(hasil.size, 25)
+
+  assert.equal(idSeriBaru("Weekly Holding v2", new Set()), "s-weekly-holding-v2-2")
+  assert.ok(!/-v\d+$/.test(idSeriBaru("Sprint v10", new Set())))
+})
+
+test("membuat dua seri berturut-turut dari judul sama tidak menghasilkan id kembar, juga setelah rujukan yatim", () => {
+  let rangkaian: MeetingSeries[] = [...rangkaianRapat]
+  const rujukan: Record<string, RujukanRapat> = { ...rujukanRapat }
+  const nilai = sekaliDasar()
+  const dibuat: string[] = []
+  for (let i = 0; i < 3; i += 1) {
+    const baru = buatSeri("briefing", nilai, SEKARANG, idSeriDipakai(rangkaian, rujukan))
+    dibuat.push(baru.id)
+    rangkaian = [...rangkaian, baru]
+  }
+  assert.deepEqual(dibuat, ["s-rapat-vendor-pemindai-barcode", "s-rapat-vendor-pemindai-barcode-2", "s-rapat-vendor-pemindai-barcode-3"])
+  assert.equal(new Set(rangkaian.map((item) => item.id)).size, rangkaian.length)
+
+  const yatim = { ...rujukan, "s-rapat-vendor-pemindai-barcode-4@2026-12-03": RUJUKAN_KOSONG }
+  assert.equal(buatSeri("briefing", nilai, SEKARANG, idSeriDipakai(rangkaian, yatim)).id, "s-rapat-vendor-pemindai-barcode-5")
+  assert.ok(idSeriDipakai(rangkaian, yatim).has("s-weekly-holding"))
+})
+
+test("form rapat baru kosong ditolak per kolom; rapat sekali dan rangkaian baru yang lengkap diterima", () => {
+  const kosong = validasiFormSeri(nilaiFormBaru(true, "2026-12-02"))
+  assert.equal(kosong.hasil, null)
+  assert.deepEqual(Object.keys(kosong.galat).sort(), ["jam", "jenis", "judul", "lokasi", "mulai"])
+  assert.equal(kosong.galat.mulai, "Tanggal wajib diisi dengan tanggal yang ada.")
+
+  const sekali = validasiFormSeri({
+    ...nilaiFormBaru(true, "2026-12-02"),
+    judul: "  Rapat vendor  ",
+    jenis: "sprint-review",
+    mulai: "2026-12-03",
+    jam: "11:00",
+    lokasi: " Ruang rapat lantai 3 ",
+    pengingat: "15",
+  })
+  assert.deepEqual(sekali.galat, {})
+  assert.deepEqual(sekali.hasil, {
+    judul: "Rapat vendor",
+    jenis: "sprint-review",
+    pola: { tipe: "sekali" },
+    mulai: "2026-12-03",
+    jam: "11:00",
+    durasiMenit: 60,
+    lokasi: "Ruang rapat lantai 3",
+    tautan: null,
+    pengingatMenit: 15,
+  })
+
+  const rangkaian = validasiFormSeri({
+    ...nilaiFormBaru(false, "2026-12-02"),
+    judul: "Koordinasi vendor",
+    jenis: "briefing",
+    jam: "08:30",
+    tautan: "https://rapat.example/vendor",
+    pengingat: "",
+  })
+  assert.equal(rangkaian.hasil?.pola.tipe, "mingguan")
+  assert.equal(rangkaian.hasil?.mulai, "2026-12-02")
+  assert.equal(rangkaian.hasil?.pengingatMenit, null)
+})
+
+test("form rapat baru menolak jenis tak dikenal, tanggal di luar batas, teks terlalu panjang, dan angka tak wajar", () => {
+  const lengkap: NilaiFormSeri = {
+    ...nilaiFormBaru(true, "2026-12-02"),
+    judul: "Rapat",
+    jenis: "briefing",
+    mulai: "2026-12-03",
+    jam: "11:00",
+    lokasi: "Ruang",
+  }
+  assert.ok(validasiFormSeri(lengkap).hasil)
+  assert.equal(validasiFormSeri({ ...lengkap, jenis: "harian" }).galat.jenis, "Pilih jenis rapat.")
+  assert.equal(validasiFormSeri({ ...lengkap, jenis: "__proto__" }).hasil, null)
+  assert.equal(validasiFormSeri({ ...lengkap, mulai: "2026-02-30" }).hasil, null)
+  assert.equal(validasiFormSeri({ ...lengkap, mulai: "2101-01-01" }).hasil, null)
+  assert.equal(validasiFormSeri({ ...lengkap, judul: "x".repeat(81) }).hasil, null)
+  assert.equal(validasiFormSeri({ ...lengkap, lokasi: "x".repeat(121) }).galat.lokasi, "Lokasi maksimal 120 karakter.")
+  assert.ok(validasiFormSeri({ ...lengkap, lokasi: "x".repeat(120) }).hasil)
+  assert.equal(
+    validasiFormSeri({ ...lengkap, tautan: `https://rapat.example/${"x".repeat(500)}` }).galat.tautan,
+    "Tautan maksimal 500 karakter.",
+  )
+  for (const durasi of ["NaN", "Infinity", "-30", "1e3", "60.5", ""]) {
+    assert.equal(validasiFormSeri({ ...lengkap, durasi }).hasil, null, durasi)
+  }
+  assert.equal(validasiFormSeri({ ...lengkap, jam: "24:00" }).hasil, null)
+  for (const pengingat of ["NaN", "abc", "7", "15.5", "-5"]) {
+    assert.equal(validasiFormSeri({ ...lengkap, pengingat }).galat.pengingat, "Pilih salah satu pilihan pengingat.", pengingat)
+  }
+  assert.equal(validasiFormSeri({ ...lengkap, pengingat: "" }).hasil?.pengingatMenit, null)
+  assert.equal(validasiFormSeri({ ...lengkap, pengingat: "1440" }).hasil?.pengingatMenit, 1440)
+})
+
+test("rapat yang sudah lewat dikenali dari tanggal, jam, dan durasinya", () => {
+  const nilai = { mulai: "2026-12-02", jam: "08:00", durasiMenit: 60 } as const
+  assert.equal(rapatSudahLewat(nilai, SEKARANG), true)
+  assert.equal(rapatSudahLewat({ ...nilai, jam: "09:00", durasiMenit: 32 }, SEKARANG), true)
+  assert.equal(rapatSudahLewat({ ...nilai, jam: "09:00", durasiMenit: 33 }, SEKARANG), false)
+  assert.equal(rapatSudahLewat({ ...nilai, mulai: "2026-12-03" }, SEKARANG), false)
 })
 
 const PROBE = `

@@ -18,16 +18,22 @@ import {
 import { formatHariTanggal, formatJam } from "@/lib/format"
 import {
   BATAS_TANGGAL,
+  buatSeri,
   jenisRapatLabel,
+  labelPengingat,
   namaHari,
+  nilaiFormBaru,
   nilaiFormSeri,
   opsiPengingat,
+  pengingatTerlewatBaru,
   pertemuanBerikutnya,
   pisahPengecualian,
+  rapatSudahLewat,
   statusSeri,
   terapkanSeri,
   urutanLabel,
   validasiFormSeri,
+  type JenisRapat,
   type KolomFormSeri,
   type MeetingSeries,
   type NilaiFormSeri,
@@ -80,21 +86,35 @@ function PilihHari({
 
 export default function IsiFormSeri({
   seri,
+  sekali = false,
   pengecualian,
   sekarang,
+  kotorRef,
   onSimpan,
   onBatal,
 }: {
-  seri: MeetingSeries
+  seri: MeetingSeries | null
+  sekali?: boolean
   pengecualian: readonly PengecualianPertemuan[]
   sekarang: Date
-  onSimpan: (nilai: NilaiSeri) => void
+  kotorRef?: React.RefObject<boolean>
+  onSimpan: (nilai: NilaiSeri & { jenis: JenisRapat }) => void
   onBatal: () => void
 }) {
-  const status = statusSeri(seri)
-  const [nilai, setNilai] = React.useState<NilaiFormSeri>(() => nilaiFormSeri(seri))
+  const baru = seri === null
+  const status = seri ? statusSeri(seri) : "belum-dikonfirmasi"
+  const [nilai, setNilai] = React.useState<NilaiFormSeri>(() =>
+    seri ? nilaiFormSeri(seri) : nilaiFormBaru(sekali, kunciWib(sekarang)),
+  )
+  const awalRef = React.useRef(nilai)
+  const berubah = JSON.stringify(nilai) !== JSON.stringify(awalRef.current)
+  const kotor = baru && berubah
+  React.useEffect(() => {
+    if (kotorRef) kotorRef.current = kotor
+  }, [kotor, kotorRef])
   const { galat, hasil } = validasiFormSeri(nilai)
   const form = useGalatForm<KolomFormSeri>(galat)
+  const tunggal = nilai.tipePola === "sekali"
 
   const set = (kolom: KolomFormSeri, isi: string) =>
     setNilai((sebelumnya) => ({ ...sebelumnya, [kolom]: isi }))
@@ -109,23 +129,41 @@ export default function IsiFormSeri({
     form.sentuh(kolom)
   }
 
-  const terapan = hasil ? terapkanSeri(seri, hasil, sekarang, pengecualian) : null
+  const terapan = hasil
+    ? seri
+      ? terapkanSeri(seri, hasil, sekarang, pengecualian)
+      : buatSeri(hasil.jenis, hasil, sekarang, new Set())
+    : null
   const { sisa, terbuang } = terapan
     ? pisahPengecualian(terapan, pengecualian)
     : { sisa: pengecualian, terbuang: [] }
   const pratinjau = terapan
     ? pertemuanBerikutnya(terapan, sisa, kunciWib(sekarang), 3)
     : []
-  const judulDialog =
-    status === "belum-dikonfirmasi"
+  const pengingatTerlewat = pengingatTerlewatBaru(
+    seri ? pertemuanBerikutnya(seri, pengecualian, kunciWib(sekarang), 3) : [],
+    pratinjau,
+    sekarang,
+  )
+  const judulDialog = !seri
+    ? tunggal
+      ? "Tambah rapat sekali"
+      : "Tambah rangkaian rapat"
+    : status === "belum-dikonfirmasi"
       ? `Konfirmasi jadwal ${seri.judul}`
       : `Edit rangkaian ${seri.judul}`
-  const uraian =
-    status === "belum-dikonfirmasi"
-      ? "Template ini belum aktif. Tetapkan jam dan pola; setelah dikonfirmasi, pertemuannya muncul di kalender, agenda, pengingat, dan ekspor ICS."
-      : "Perubahan berlaku untuk pertemuan yang belum berlangsung. Pertemuan yang sudah berlangsung tidak berubah. Pertemuan yang diubah atau dibatalkan satu per satu tetap, kecuali tanggalnya tidak cocok lagi dengan pola baru."
-  const labelSimpan =
-    status === "belum-dikonfirmasi"
+  const uraian = !seri
+    ? tunggal
+      ? "Rapat yang hanya berlangsung satu kali. Setelah disimpan, rapat muncul di kalender, agenda, pengingat, dan ekspor ICS."
+      : "Rangkaian rapat berulang. Jam dan polanya ditetapkan Ari; setelah disimpan, pertemuannya muncul di kalender, agenda, pengingat, dan ekspor ICS."
+    : status === "belum-dikonfirmasi"
+      ? `${jenisRapatLabel[seri.jenis]}. Template ini belum aktif. Tetapkan jam dan pola; setelah dikonfirmasi, pertemuannya muncul di kalender, agenda, pengingat, dan ekspor ICS.`
+      : `${jenisRapatLabel[seri.jenis]}. Perubahan berlaku untuk pertemuan yang belum berlangsung. Pertemuan yang sudah berlangsung tidak berubah. Pertemuan yang diubah atau dibatalkan satu per satu tetap, kecuali tanggalnya tidak cocok lagi dengan pola baru.`
+  const labelSimpan = !seri
+    ? tunggal
+      ? "Tambah rapat"
+      : "Tambah rangkaian"
+    : status === "belum-dikonfirmasi"
       ? "Konfirmasi jadwal"
       : status === "nonaktif"
         ? "Simpan dan aktifkan"
@@ -144,9 +182,7 @@ export default function IsiFormSeri({
     >
       <DialogHeader>
         <DialogTitle>{judulDialog}</DialogTitle>
-        <DialogDescription>
-          {jenisRapatLabel[seri.jenis]}. {uraian}
-        </DialogDescription>
+        <DialogDescription>{uraian}</DialogDescription>
       </DialogHeader>
 
       <div className="grid grid-cols-2 gap-x-4 gap-y-4">
@@ -154,22 +190,43 @@ export default function IsiFormSeri({
           {(control) => <Input {...control} autoFocus {...input("judul")} />}
         </Field>
 
-        <Field label="Pola pengulangan" error={form.galat("tipePola")}>
-          {(control) => (
-            <Select value={nilai.tipePola} onValueChange={pilih("tipePola")}>
-              <SelectTrigger {...control} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {opsiPola.map((opsi) => (
-                  <SelectItem key={opsi.nilai} value={opsi.nilai}>
-                    {opsi.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </Field>
+        {baru ? (
+          <Field label="Jenis rapat" error={form.galat("jenis")} className="col-span-2">
+            {(control) => (
+              <Select value={nilai.jenis} onValueChange={pilih("jenis")}>
+                <SelectTrigger {...control} className="w-full">
+                  <SelectValue placeholder="Pilih jenis rapat" />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(jenisRapatLabel).map(([nilaiJenis, label]) => (
+                    <SelectItem key={nilaiJenis} value={nilaiJenis}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+        ) : null}
+
+        {tunggal ? null : (
+          <Field label="Pola pengulangan" error={form.galat("tipePola")}>
+            {(control) => (
+              <Select value={nilai.tipePola} onValueChange={pilih("tipePola")}>
+                <SelectTrigger {...control} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {opsiPola.map((opsi) => (
+                    <SelectItem key={opsi.nilai} value={opsi.nilai}>
+                      {opsi.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+        )}
 
         {nilai.tipePola === "mingguan" ? (
           <PilihHari
@@ -248,9 +305,11 @@ export default function IsiFormSeri({
 
         <Field
           label={
-            nilai.tipePola === "siklus"
-              ? "Pertemuan pertama (awal siklus)"
-              : "Berlaku mulai"
+            tunggal
+              ? "Tanggal"
+              : nilai.tipePola === "siklus"
+                ? "Pertemuan pertama (awal siklus)"
+                : "Berlaku mulai"
           }
           hint={
             status === "belum-dikonfirmasi"
@@ -332,30 +391,49 @@ export default function IsiFormSeri({
         </Field>
       </div>
 
-      <div className="rounded-lg bg-muted p-3">
-        <p className="text-caption text-muted-foreground">
-          Pratinjau tiga pertemuan berikutnya
-        </p>
-        {hasil ? (
-          pratinjau.length > 0 ? (
-            <ul className="mt-1 flex flex-col gap-0.5 text-small tabular-nums">
-              {pratinjau.map((item) => (
-                <li key={item.id}>
-                  {formatHariTanggal(item.mulai)} · {formatJam(item.mulai)}
-                </li>
-              ))}
-            </ul>
+      {tunggal ? (
+        hasil && rapatSudahLewat(hasil, sekarang) ? (
+          <Notice tone="warning" title="Waktu rapat sudah lewat">
+            Rapat ini langsung tercatat sudah selesai, tidak bisa dibatalkan, dan
+            tidak membunyikan pengingat. Pilih waktu yang belum lewat bila
+            rapatnya masih akan berlangsung.
+          </Notice>
+        ) : null
+      ) : (
+        <div className="rounded-lg bg-muted p-3">
+          <p className="text-caption text-muted-foreground">
+            Pratinjau tiga pertemuan berikutnya
+          </p>
+          {hasil ? (
+            pratinjau.length > 0 ? (
+              <ul className="mt-1 flex flex-col gap-0.5 text-small tabular-nums">
+                {pratinjau.map((item) => (
+                  <li key={item.id}>
+                    {formatHariTanggal(item.mulai)} · {formatJam(item.mulai)}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1 text-small text-muted-foreground">
+                Belum ada pertemuan dalam 13 bulan ke depan dengan pola ini.
+              </p>
+            )
           ) : (
             <p className="mt-1 text-small text-muted-foreground">
-              Belum ada pertemuan dalam 13 bulan ke depan dengan pola ini.
+              Lengkapi isian yang bertanda galat untuk melihat pratinjau.
             </p>
-          )
-        ) : (
-          <p className="mt-1 text-small text-muted-foreground">
-            Lengkapi isian yang bertanda galat untuk melihat pratinjau.
-          </p>
-        )}
-      </div>
+          )}
+        </div>
+      )}
+
+      {pengingatTerlewat ? (
+        <Notice tone="warning" title="Waktu pengingat sudah lewat">
+          Pengingat {labelPengingat(pengingatTerlewat.pengingatMenit).toLowerCase()} untuk{" "}
+          {formatHariTanggal(pengingatTerlewat.mulai)}, {formatJam(pengingatTerlewat.mulai)}{" "}
+          sudah lewat, jadi tidak akan berbunyi
+          {tunggal ? " untuk rapat ini." : " untuk pertemuan itu. Pertemuan berikutnya tetap berbunyi."}
+        </Notice>
+      ) : null}
 
       {terbuang.length > 0 ? (
         <Notice

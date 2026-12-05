@@ -356,7 +356,7 @@ export default function KalenderMingguan({
               className="h-3 w-6 shrink-0 rounded-sm border border-dashed border-current"
             />
             Garis putus-putus menandai pertemuan yang jadwalnya diubah dari
-            rangkaian.
+            jadwal semula.
           </p>
         ) : null}
 
@@ -375,6 +375,16 @@ export default function KalenderMingguan({
                       {formatHariTanggal(item.mulai)}
                     </span>
                   </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    className="bg-card"
+                    aria-label={`Lihat rincian ${item.judul}, ${formatHariTanggal(item.mulai)}`}
+                    onClick={() => onBuka(item)}
+                  >
+                    Lihat rincian
+                  </Button>
                   <Button
                     type="button"
                     variant="outline"

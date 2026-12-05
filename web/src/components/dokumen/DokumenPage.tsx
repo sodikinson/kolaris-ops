@@ -1,11 +1,11 @@
 import * as React from "react"
 import { CountTabs, Notice, type NoticeTone } from "@/components/data"
+import { useDataAction } from "@/components/data/useDataAction"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
@@ -17,14 +17,23 @@ import type {
 } from "@/fixtures/documents"
 import {
   hapusVersi,
+  mentahDariCatatan,
+  periksaBisaDisunting,
   terapkanKegagalan,
+  ubahMetadata,
   versiTerbaru,
+  type CatatanMentah,
+  type CatatanUrai,
+  type HasilSimpanCatatan,
+  type NilaiMetadata,
   type PilihanKonflik,
 } from "@/lib/dokumen"
 import { formatTanggalJam } from "@/lib/format"
 import type { KegagalanViewer } from "@/lib/viewer"
+import { DialogBuang, KETERANGAN_CATATAN, useRedamKlikGanda } from "./bersama"
 import { DetailCatatan } from "./DetailCatatan"
 import { DetailDokumen, type HasilHapusVersi } from "./DetailDokumen"
+import { FormCatatan } from "./FormCatatan"
 import { ImporDokumen, type HasilImpor } from "./ImporDokumen"
 import { KonflikCatatan } from "./KonflikCatatan"
 import { susunCatatan, TabCatatan } from "./TabCatatan"
@@ -39,12 +48,19 @@ type Layar =
   | { jenis: "catatan"; id: string }
   | { jenis: "konflik"; path: string; ringkasan?: string }
 
+interface FormCatatanTerbuka {
+  kunci: number
+  id: string | null
+  path: string | null
+  awal: CatatanMentah
+}
+
 interface Pemberitahuan {
   kunci: number
   tone: NoticeTone
   judul: string
   rincian: string
-  aksi?: { label: string; jalankan: () => void }
+  aksi?: { label: string; jalankan: (pemicu: HTMLElement) => void }
 }
 
 interface Props {
@@ -67,8 +83,24 @@ const ukuranDialog: Record<Layar["jenis"], string> = {
     "sm:max-w-[min(60rem,calc(100%-4rem))] max-h-[calc(100dvh-3rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto",
 }
 
+const ukuranForm =
+  "sm:max-w-3xl max-h-[calc(100dvh-3rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto"
+
 const tampak = (elemen: HTMLElement | null | undefined): elemen is HTMLElement =>
-  !!elemen && elemen.isConnected && elemen.getClientRects().length > 0
+  !!elemen &&
+  elemen !== document.body &&
+  elemen.isConnected &&
+  elemen.getClientRects().length > 0
+
+const dalamLayar = (elemen: HTMLElement) => {
+  const { top, bottom } = elemen.getBoundingClientRect()
+  return top >= 0 && bottom <= window.innerHeight
+}
+
+const pesanTakBisaDisunting = (isi: string) => {
+  const hasil = periksaBisaDisunting(isi)
+  return hasil.ok ? null : hasil.pesan
+}
 
 const sertakanRingkasan = (rincian: string, ringkasan?: string) =>
   ringkasan ? `${rincian} Hasil pemindaian: ${ringkasan}` : rincian
@@ -95,7 +127,12 @@ export default function DokumenPage({
   const [layar, setLayar] = React.useState<Layar | null>(null)
   const [notice, setNotice] = React.useState<Pemberitahuan | null>(null)
   const [buangImpor, setBuangImpor] = React.useState(false)
+  const [formCatatan, setFormCatatan] = React.useState<FormCatatanTerbuka | null>(null)
+  const [buangForm, setBuangForm] = React.useState(false)
+  const [konflikForm, setKonflikForm] = React.useState<string | null>(null)
 
+  useRedamKlikGanda()
+  const action = useDataAction()
   const vault = useVault(
     { indeks: awalIndeks, disk: awalDisk, diindeksPada },
     sekarang,
@@ -106,10 +143,13 @@ export default function DokumenPage({
   )
 
   const rootRef = React.useRef<HTMLDivElement>(null)
+  const noticeRef = React.useRef<HTMLDivElement>(null)
   const tabsRef = React.useRef<HTMLDivElement>(null)
   const pemicuRef = React.useRef<HTMLElement | null>(null)
   const asalCatatanRef = React.useRef<string | null>(null)
   const fokusRef = React.useRef<string | null>(null)
+  const keNoticeRef = React.useRef(false)
+  const utamaRef = React.useRef<HTMLDivElement>(null)
   const imporKotorRef = React.useRef(false)
   const fokusImporRef = React.useRef<HTMLElement | null>(null)
   const kunciRef = React.useRef(0)
@@ -120,6 +160,15 @@ export default function DokumenPage({
   const layarRef = React.useRef(layar)
   layarRef.current = layar
   const terbukaSaatKlikRef = React.useRef(false)
+  const formTerakhirRef = React.useRef<FormCatatanTerbuka | null>(null)
+  if (formCatatan) formTerakhirRef.current = formCatatan
+  const konflikFormTerakhirRef = React.useRef<string | null>(null)
+  if (konflikForm) konflikFormTerakhirRef.current = konflikForm
+  const pemicuFormRef = React.useRef<HTMLElement | null>(null)
+  const fokusFormRef = React.useRef<string | null>(null)
+  const formKotorRef = React.useRef(false)
+  const fokusBuangFormRef = React.useRef<HTMLElement | null>(null)
+  const pemicuKonflikFormRef = React.useRef<HTMLElement | null>(null)
 
   React.useEffect(() => {
     const catat = () => {
@@ -166,28 +215,41 @@ export default function DokumenPage({
     return () => window.removeEventListener("popstate", baca)
   }, [beritahu])
 
+  React.useEffect(() => {
+    if (notice) noticeRef.current?.scrollIntoView({ block: "nearest" })
+  }, [notice])
+
   const fokusTab = () =>
     tabsRef.current
       ?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
       ?.focus()
 
+  const kembalikanFokus = (target: HTMLElement | undefined, keNotice: boolean) => {
+    const aksiNotice = noticeRef.current?.querySelector<HTMLElement>("[data-aksi-notice]")
+    if (!target) fokusTab()
+    else if (keNotice && aksiNotice && !layarRef.current && !dalamLayar(target)) aksiNotice.focus()
+    else target.focus({ preventScroll: true })
+  }
+
   const fokusSetelahTutup = () => {
     const selektor = fokusRef.current
     const asal = asalCatatanRef.current
+    const keNotice = keNoticeRef.current
     fokusRef.current = null
     asalCatatanRef.current = null
+    keNoticeRef.current = false
     const cari = (pilih: string) => rootRef.current?.querySelector<HTMLElement>(pilih)
+    const baris = selektor ? cari(selektor)?.closest<HTMLElement>("button") : null
     const target = [
-      selektor ? cari(selektor)?.closest<HTMLElement>("button") : null,
-      pemicuRef.current,
+      ...(keNotice ? [baris, pemicuRef.current] : [pemicuRef.current, baris]),
       asal ? cari(`[data-catatan-id="${asal}"]`) : null,
     ].find(tampak)
-    if (target) target.focus()
-    else fokusTab()
+    kembalikanFokus(target, keNotice)
   }
 
-  const tutup = (selektorFokus?: string) => {
+  const tutup = (selektorFokus?: string, keNotice = false) => {
     fokusRef.current = selektorFokus ?? null
+    keNoticeRef.current = keNotice
     imporKotorRef.current = false
     setBuangImpor(false)
     setLayar(null)
@@ -249,14 +311,10 @@ export default function DokumenPage({
       `${hasil.judul} (${berkas.namaFile}) tercatat dengan path arsip ${versi.pathArsip}. Salinan ke arsip terkelola dibuat server lokal pada tahap berikutnya; sekarang file hanya bisa dilihat selama sesi ini.`,
       {
         label: "Buka dokumen",
-        jalankan: () =>
-          bukaDetail(
-            hasil.id,
-            document.activeElement instanceof HTMLElement ? document.activeElement : null,
-          ),
+        jalankan: (pemicu) => bukaDetail(hasil.id, pemicu),
       },
     )
-    tutup(`[data-dokumen-id="${hasil.id}"]`)
+    tutup(`[data-dokumen-id="${hasil.id}"]`, true)
     setTab("dokumen")
     tulisUrl({ tab: "dokumen", id: null })
   }
@@ -307,7 +365,7 @@ export default function DokumenPage({
     setLayar({ jenis: "konflik", path })
   }
 
-  const pilihKonflik = (path: string, pilihan: PilihanKonflik, ringkasan?: string) => {
+  const putuskanKonflik = (path: string, pilihan: PilihanKonflik, ringkasan?: string) => {
     const judul = catatan.find((c) => c.path === path)
     const nama = judul?.urai.ok ? judul.urai.catatan.judul : path
     vault.selesaikan(path, pilihan)
@@ -323,8 +381,72 @@ export default function DokumenPage({
         ringkasan,
       ),
     )
+    return judul
+  }
+
+  const pilihKonflik = (path: string, pilihan: PilihanKonflik, ringkasan?: string) => {
+    const judul = putuskanKonflik(path, pilihan, ringkasan)
     tutup(judul ? `[data-catatan-id="${judul.id}"]` : undefined)
   }
+
+  const bukaFormCatatan = (id: string | null, pemicu: HTMLElement) => {
+    const sasaran = id ? catatan.find((c) => c.id === id) : undefined
+    pemicuFormRef.current = pemicu
+    formKotorRef.current = false
+    setFormCatatan({
+      kunci: ++kunciRef.current,
+      id,
+      path: sasaran?.path ?? null,
+      awal:
+        sasaran?.urai.ok
+          ? mentahDariCatatan(sasaran.urai.catatan)
+          : { judul: "", tanggal: hariIni, keputusan: "", alasan: "", pic: "", sumber: "", isi: "" },
+    })
+  }
+
+  const mintaTutupForm = () => {
+    if (formKotorRef.current) {
+      fokusBuangFormRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null
+      setBuangForm(true)
+      return
+    }
+    setFormCatatan(null)
+  }
+
+  const simpanCatatan = async (
+    id: string | undefined,
+    baru: CatatanUrai,
+  ): Promise<HasilSimpanCatatan> => {
+    const hasil = await vault.simpan(id, baru)
+    if (!hasil.ok) return hasil
+    const selektor = `[data-catatan-id="${hasil.id}"]`
+    formKotorRef.current = false
+    fokusFormRef.current = selektor
+    setFormCatatan(null)
+    beritahu(
+      "success",
+      id ? "Catatan disimpan" : "Catatan dibuat",
+      `${baru.judul} ditulis ke ${hasil.path}. Catatan langsung bisa dicari dan dibuka. ${KETERANGAN_CATATAN}`,
+      {
+        label: "Buka catatan",
+        jalankan: (pemicu) => {
+          pemicuRef.current = pemicu
+          setLayar({ jenis: "catatan", id: hasil.id })
+        },
+      },
+    )
+    if (layarRef.current) tutup(selektor, true)
+    return hasil
+  }
+
+  const tinjauKonflikForm = (path: string, pemicu: HTMLElement) => {
+    pemicuKonflikFormRef.current = pemicu
+    setKonflikForm(path)
+  }
+
+  const saatSimpanMetadata = (id: string, nilai: NilaiMetadata) =>
+    setDokumen((lama) => lama.map((d) => (d.id === id ? ubahMetadata(d, nilai) : d)))
 
   const kunciAktif = layar ?? layarTerakhir.current
   const dokumenAktif =
@@ -344,32 +466,51 @@ export default function DokumenPage({
       ? (vault.disk.find((b) => b.path === kunciAktif.path)?.isi ?? null)
       : null
 
+  const formAktif = formCatatan ?? formTerakhirRef.current
+  const sasaranForm = formAktif?.id ? catatan.find((c) => c.id === formAktif.id) : undefined
+  const isiSasaranForm = sasaranForm?.isi
+  const dasarForm = React.useMemo(
+    () =>
+      sasaranForm?.urai.ok ? mentahDariCatatan(sasaranForm.urai.catatan) : (formAktif?.awal ?? null),
+    [isiSasaranForm, formAktif],
+  )
+  const pathKonflikForm = konflikForm ?? konflikFormTerakhirRef.current
+  const konflikFormCatatan = pathKonflikForm
+    ? (catatan.find((c) => c.path === pathKonflikForm) ?? null)
+    : null
+  const isiDiskForm = pathKonflikForm
+    ? (vault.disk.find((b) => b.path === pathKonflikForm)?.isi ?? null)
+    : null
+
   return (
     <div ref={rootRef} className="flex flex-col gap-grid">
       {notice ? (
-        <Notice
-          key={notice.kunci}
-          tone={notice.tone}
-          title={notice.judul}
-          action={
-            notice.aksi ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={notice.aksi.jalankan}
-              >
-                {notice.aksi.label}
-              </Button>
-            ) : undefined
-          }
-          onDismiss={() => {
-            setNotice(null)
-            fokusTab()
-          }}
-        >
-          {notice.rincian}
-        </Notice>
+        <div ref={noticeRef}>
+          <Notice
+            key={notice.kunci}
+            tone={notice.tone}
+            title={notice.judul}
+            action={
+              notice.aksi ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-aksi-notice
+                  onClick={(e) => notice.aksi?.jalankan(e.currentTarget)}
+                >
+                  {notice.aksi.label}
+                </Button>
+              ) : undefined
+            }
+            onDismiss={() => {
+              setNotice(null)
+              fokusTab()
+            }}
+          >
+            {notice.rincian}
+          </Notice>
+        </div>
       ) : null}
 
       <Tabs value={tab} onValueChange={pilihTab} className="gap-grid">
@@ -405,6 +546,7 @@ export default function DokumenPage({
             memindai={vault.memindai}
             jumlahKonflik={vault.konflik.length}
             saatSegarkan={(pemicu) => void segarkan(pemicu)}
+            saatBuat={(pemicu) => bukaFormCatatan(null, pemicu)}
             saatBuka={(id, pemicu) => {
               pemicuRef.current = pemicu
               setLayar({ jenis: "catatan", id })
@@ -421,6 +563,7 @@ export default function DokumenPage({
         }}
       >
         <DialogContent
+          ref={utamaRef}
           className={kunciAktif ? ukuranDialog[kunciAktif.jenis] : undefined}
           onPointerDownOutside={(event) => {
             // Radix keeps a closing dialog mounted for its exit animation and reports
@@ -442,8 +585,10 @@ export default function DokumenPage({
             <DetailDokumen
               key={dokumenAktif.id}
               dokumen={dokumenAktif}
+              action={action}
               saatHapusVersi={(nomor) => saatHapusVersi(dokumenAktif.id, nomor)}
               saatKegagalan={(nomor, k) => saatKegagalan(dokumenAktif.id, nomor, k)}
+              saatSimpanMetadata={(nilai) => saatSimpanMetadata(dokumenAktif.id, nilai)}
             />
           ) : null}
 
@@ -452,6 +597,7 @@ export default function DokumenPage({
               daftar={dokumen}
               hariIni={hariIni}
               sekarang={sekarang}
+              action={action}
               saatKotor={(kotor) => {
                 imporKotorRef.current = kotor
               }}
@@ -468,9 +614,28 @@ export default function DokumenPage({
               konflik={catatanAktif.status === "konflik"}
               diindeksPada={vault.diindeksPada}
               dokumen={dokumen}
+              action={action}
+              ditulisPada={vault.ditulis[catatanAktif.path]}
               saatBukaDokumen={(id, pemicu) => bukaDetail(id, pemicu, catatanAktif.id)}
+              tidakBisaDisunting={pesanTakBisaDisunting(catatanAktif.isi)}
+              saatSunting={(pemicu) => bukaFormCatatan(catatanAktif.id, pemicu)}
               saatTinjauKonflik={() => tinjauKonflik(pemicuRef.current, catatanAktif.path)}
             />
+          ) : null}
+
+          {kunciAktif?.jenis === "catatan" && catatanAktif && !catatanAktif.urai.ok ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>{catatanAktif.path.split("/").pop()}</DialogTitle>
+                <DialogDescription>
+                  File Markdown <span className="font-mono">{catatanAktif.path}</span>
+                </DialogDescription>
+              </DialogHeader>
+              <Notice tone="warning" title="Catatan belum bisa dibaca">
+                {catatanAktif.urai.alasan} Karena itu catatan ini tidak bisa disunting lewat
+                formulir. Perbaiki file di folder lalu Segarkan.
+              </Notice>
+            </>
           ) : null}
 
           {kunciAktif?.jenis === "konflik" && konflikAktif && isiDisk !== null ? (
@@ -498,36 +663,107 @@ export default function DokumenPage({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={buangImpor} onOpenChange={setBuangImpor}>
+      <Dialog
+        open={formCatatan !== null}
+        onOpenChange={(buka) => {
+          if (!buka) mintaTutupForm()
+        }}
+      >
         <DialogContent
-          className="sm:max-w-md"
+          className={ukuranForm}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
-            const target = fokusImporRef.current
-            if (target?.isConnected) target.focus()
+            const selektor = fokusFormRef.current
+            fokusFormRef.current = null
+            const baru = selektor
+              ? rootRef.current?.querySelector<HTMLElement>(selektor)
+              : null
+            const target = [baru, pemicuFormRef.current].find(tampak)
+            if (target || !layarRef.current) kembalikanFokus(target, selektor !== null)
+            else utamaRef.current?.focus()
           }}
         >
-          <DialogHeader>
-            <DialogTitle>Batalkan impor?</DialogTitle>
-            <DialogDescription>
-              File yang dipilih dan metadata yang sudah diisi akan dibuang. File
-              asli di komputer Anda tidak berubah.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setBuangImpor(false)}>
-              Lanjutkan impor
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={() => tutup()}
-            >
-              Buang dan tutup
-            </Button>
-          </DialogFooter>
+          {formAktif && dasarForm ? (
+            <FormCatatan
+              key={formAktif.kunci}
+              id={formAktif.id}
+              path={formAktif.path}
+              dasar={dasarForm}
+              konflik={vault.konflik}
+              tidakBisaDisunting={sasaranForm ? pesanTakBisaDisunting(sasaranForm.isi) : null}
+              saatKotor={(kotor) => {
+                formKotorRef.current = kotor
+              }}
+              saatBatal={mintaTutupForm}
+              saatSimpan={simpanCatatan}
+              saatTinjauKonflik={tinjauKonflikForm}
+            />
+          ) : null}
         </DialogContent>
       </Dialog>
+
+      <Dialog
+        open={konflikForm !== null}
+        onOpenChange={(buka) => {
+          if (!buka) setKonflikForm(null)
+        }}
+      >
+        <DialogContent
+          className={ukuranDialog.konflik}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault()
+            if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus()
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            const pemicu = pemicuKonflikFormRef.current
+            const target = tampak(pemicu)
+              ? pemicu
+              : document.querySelector<HTMLElement>("[data-blok-catatan], [data-simpan-catatan]")
+            target?.focus()
+          }}
+        >
+          {konflikFormCatatan && isiDiskForm !== null ? (
+            <KonflikCatatan
+              path={konflikFormCatatan.path}
+              isiAplikasi={konflikFormCatatan.isi}
+              isiFolder={isiDiskForm}
+              diindeksPada={diindeksPada}
+              saatTunda={() => setKonflikForm(null)}
+              saatPilih={(pilihan) => {
+                putuskanKonflik(konflikFormCatatan.path, pilihan)
+                setKonflikForm(null)
+              }}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <DialogBuang
+        buka={buangForm}
+        deskripsi="Isian yang belum disimpan akan dibuang. File catatan di folder tidak berubah."
+        saatLanjut={() => setBuangForm(false)}
+        saatBuang={() => {
+          formKotorRef.current = false
+          setBuangForm(false)
+          setFormCatatan(null)
+        }}
+        saatTutupFokus={() => {
+          const target = fokusBuangFormRef.current
+          if (target?.isConnected) target.focus()
+        }}
+      />
+
+      <DialogBuang
+        buka={buangImpor}
+        deskripsi="File yang dipilih dan metadata yang sudah diisi akan dibuang. File asli di komputer Anda tidak berubah."
+        saatLanjut={() => setBuangImpor(false)}
+        saatBuang={() => tutup()}
+        saatTutupFokus={() => {
+          const target = fokusImporRef.current
+          if (target?.isConnected) target.focus()
+        }}
+      />
     </div>
   )
 }
